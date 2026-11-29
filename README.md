@@ -1,239 +1,404 @@
-# Buybox E-Commerce — Multi-Vendor Marketplace Platform
+# Buybox E-Commerce — Multi-Vendor Marketplace
 
-A production-grade, full-stack multi-vendor e-commerce platform built on the MERN stack with Next.js App Router, Express, and MongoDB. Buybox features an enterprise-grade multi-tenant architecture with separate interfaces for customers, vendor merchants, and platform administrators, underpinned by authoritative financial ledger accounting, rigorous role-based access control (RBAC), and physical warehouse inventory reconciliation.
+Buybox is a full-stack multi-vendor e-commerce marketplace built with **Next.js, React, Node.js, Express, and MongoDB**. It brings customers, independent vendors, and marketplace operations teams into one platform, with separate experiences for the customer storefront, vendor console, and administrator/superadmin console.
+
+The platform is designed around vendor-scoped catalog and fulfillment operations, marketplace-level order coordination, inventory management, payment processing, refunds, commissions, and vendor settlements.
+
+> **Project status:** This README describes the repository's implemented application structure and documented capabilities. Individual integrations and production readiness depend on valid environment configuration, provider credentials, deployment infrastructure, and current verification. Do not treat a local test result as proof of production readiness.
 
 ---
 
-## Architecture & System Overview
+## Contents
+
+- [Platform at a glance](#platform-at-a-glance)
+- [Architecture](#architecture)
+- [Features](#features)
+  - [Customer storefront](#1-customer-storefront)
+  - [Vendor console](#2-vendor-console)
+  - [Administrator and superadmin](#3-administrator-and-superadmin)
+  - [Multi-vendor order lifecycle](#4-multi-vendor-order-lifecycle)
+  - [Marketplace finance](#5-marketplace-finance)
+  - [Analytics and operational automation](#6-analytics-and-operational-automation)
+- [Technology stack](#technology-stack)
+- [Integrations and services](#integrations-and-services)
+- [Security](#security)
+- [Repository structure](#repository-structure)
+- [Local development](#local-development)
+- [Testing and verification](#testing-and-verification)
+- [Documentation](#documentation)
+- [Configuration and deployment notes](#configuration-and-deployment-notes)
+- [License](#license)
+
+---
+
+## Platform at a glance
+
+| Area | Purpose |
+|---|---|
+| Customer storefront | Product discovery, shopping, checkout, account, order tracking, returns, and support |
+| Vendor console | Vendor onboarding, catalog, inventory, order fulfillment, returns, finance, and support |
+| Administrator console | Marketplace operations, catalog governance, vendor/customer management, orders, finance, content, and support |
+| Superadmin controls | High-privilege platform governance, access administration, financial approvals, and audit oversight |
+| Backend API | Authentication, authorization, marketplace domain logic, integrations, and data access |
+| Background processing | Queue-backed jobs and operational workflows using Redis/BullMQ where configured |
+
+## Architecture
+
+The application uses a Next.js frontend and an Express API backed by MongoDB. The frontend contains separate route areas for customers, vendors, and administrators. Backend routes, controllers, services, models, repositories, middleware, and validators separate HTTP handling from domain logic.
 
 ```mermaid
-flowchart TD
-    subgraph ClientLayer["Client Applications (Next.js App Router)"]
-        Storefront["Customer Storefront\n(:3000 /)"]
-        VendorConsole["Vendor Merchant Console\n(:3000 /vendor/*)"]
-        AdminConsole["Administrator / Superadmin Console\n(:3000 /administrator/*)"]
+flowchart TB
+    subgraph UI["Frontend — Next.js App Router / React"]
+      Store["Customer Storefront"]
+      Vendor["Vendor Console"]
+      Admin["Administrator / Superadmin"]
     end
 
-    subgraph GatewayLayer["API & Security Layer (Express :5000)"]
-        AuthMiddleware["JWT Authentication & Token Rotation"]
-        RBACGate["Fine-Grained RBAC Permission Matrix"]
-        RateLimiter["Trusted Proxy Rate Limiting"]
-        AuditLogger["System & Financial Audit Trail"]
+    subgraph API["Backend — Node.js / Express"]
+      Auth["Authentication and RBAC"]
+      Routes["API Routes and Controllers"]
+      Services["Domain Services"]
+      Jobs["Background Jobs / Workers"]
     end
 
-    subgraph ServiceLayer["Core Domain Services"]
-        OrderService["Order & Fulfillment Engine"]
-        InventoryService["Warehouse, Stock & Cycle Counting"]
-        RefundGovernance["Refund Application & Disbursement Governance"]
-        VendorSettlement["Vendor Ledger & Settlement Service"]
-        CatalogService["Product & Variant Management"]
-    end
+    DB[("MongoDB / Mongoose")]
+    Redis[("Redis / BullMQ")]
+    Providers["External Providers"]
+    Media["Local or S3-Compatible Media Storage"]
 
-    subgraph DataLayer["Storage & External Integrations"]
-        MongoDB[("MongoDB Database\n(Collections & Indexes)")]
-        RazorpayGateway["Razorpay Payment & Refund Gateway"]
-        LocalMedia["Local Media Storage / Public Assets"]
-    end
-
-    ClientLayer --> GatewayLayer
-    GatewayLayer --> ServiceLayer
-    ServiceLayer --> MongoDB
-    RefundGovernance --> RazorpayGateway
-    CatalogService --> LocalMedia
+    Store --> Auth
+    Vendor --> Auth
+    Admin --> Auth
+    Auth --> Routes --> Services
+    Services --> DB
+    Jobs <--> Redis
+    Jobs --> Services
+    Services <--> Providers
+    Services --> Media
 ```
 
----
-
-## Key Marketplace Capabilities
-
-### 1. Customer Storefront
-- **Modern Responsive Experience:** High-performance catalog browsing, category filtering, search, and dynamic product landing pages.
-- **Cart & Wishlist Lifecycle:** Real-time stock reservation, basket persistence, discount coupon redemption, and multi-vendor checkout.
-- **Order Management & Returns:** Self-service order tracking, delivery timelines, and customer return request (RMA) filing with reason capture.
-- **Account Governance:** Secure authentication (Email OTP, Google OAuth), profile management, saved addresses, and permanent account deletion lifecycle.
-
-### 2. Vendor Merchant Console
-- **Product & Catalog Management:** Physical and digital product publishing, variant matrix (SKUs, sizes, colors), attributes, and media gallery.
-- **Warehouse & Inventory Operations:**
-  - Multi-warehouse fulfillment center details and tenant-isolated stock allocation.
-  - Controlled goods receiving, damaged/expired inventory segregation, and stock adjustment ledgers.
-  - Inter-warehouse stock transfers with in-transit verification.
-  - Physical cycle counting, blind stock auditing, and movement-aware discrepancy reconciliation.
-- **Warehouse Analytics & Stock Intelligence:** Inventory turnover velocity, stock aging analysis, low-stock reorder thresholds, and product performance aggregation.
-- **Merchant Order Fulfillment & Returns:** Pick-pack-ship workflows, return inspection, RMA verification, and merchant refund application filing.
-- **Financial Ledger & Settlements:** Real-time wallet balance, settlement statements, commission breakdowns, and bank account registration.
-
-### 3. Administrator & Superadmin Console
-- **Fine-Grained RBAC & Governance:** Dynamic permission registry, job roles, granular permission matrices, and admin account security controls.
-- **Refund Authority Separation:** Complete operational separation between merchant return inspection and administrative refund disbursement.
-- **Gateway Reconciliation:** Dual-phase Razorpay payment verification, webhook ingestion, refund pool accounting, and duplicate disbursement prevention.
-- **Financial Compliance & Settlement Oversight:** Platform commission management, withdrawal approvals, ledger variance audits, and compliance tracking.
-- **Merchant & Customer Administration:** Vendor onboarding verification, KYC compliance, customer support ticketing, and platform settings.
+External providers are used only when their corresponding adapters, credentials, and environment configuration are enabled.
 
 ---
 
-## Technical Stack
+## Features
+
+### 1. Customer storefront
+
+- Responsive storefront and product discovery.
+- Product listing, category and collection browsing, search, filtering, and sorting.
+- Product detail pages with product variants, pricing, media, and available product information.
+- Shopping cart, wishlist, product comparison, and coupon/discount flows.
+- Checkout and payment-provider integration.
+- Customer account, profile, saved addresses, and account/security settings.
+- Order history, order details, shipment tracking, and invoice-related views.
+- Cancellation, return/RMA, refund-status, and customer-support workflows.
+- Promotional content such as banners, campaigns, offers, and events where configured.
+- Product reviews, ratings, questions, and answers.
+
+### 2. Vendor console
+
+- Vendor onboarding and compliance/KYC workflow.
+- Vendor dashboard and business analytics.
+- Product creation, editing, variant/SKU management, catalog status, and bulk import/export.
+- Inventory visibility and stock management.
+- Warehouse information, stock adjustments, transfers, and inventory operations.
+- Vendor-scoped order review and fulfillment actions.
+- Shipment processing, tracking, and delivery-status visibility.
+- Return/RMA review and vendor-side inspection or response workflows.
+- Product reviews and customer questions.
+- Finance views for wallet, commissions, settlements, withdrawals, bank accounts, and statements.
+- Notifications, support tickets, settings, and activity/security history.
+
+### 3. Administrator and superadmin
+
+Marketplace administration is organized around operational domains, with access governed by roles and permissions.
+
+- **Dashboard and analytics:** marketplace performance and operational summaries.
+- **Catalog governance:** products, categories, brands, attributes, collections, reviews, and import/export.
+- **Vendor and customer management:** onboarding, KYC/compliance, account administration, and support.
+- **Order operations:** order visibility, vendor allocations, shipments, cancellations, returns, and refunds.
+- **Inventory operations:** warehouses, stock adjustments, transfers, reconciliation, and low-stock visibility.
+- **Finance:** payment records, commissions, vendor balances, settlements, withdrawals, bank details, statements, and reconciliation.
+- **Marketing and content:** banners, campaigns, coupons, promotions, pages, media, and other storefront content.
+- **Support and communications:** tickets, complaints, notifications, and customer/vendor communication workflows.
+- **Platform governance:** administrator accounts, job roles, permission matrices, audit/activity logs, sessions, and system settings.
+- **Superadmin-only controls:** privileged administration and approval workflows protected by stronger authorization boundaries.
+
+The exact menu items and actions available to an operator depend on the assigned role and permission configuration.
+
+### 4. Multi-vendor order lifecycle
+
+A customer can place one checkout containing products supplied by different vendors. The marketplace backend coordinates the resulting vendor-specific work so that each vendor handles only the items allocated to that vendor.
+
+The intended operational model is:
+
+1. Customer adds products from one or more vendors to the cart and checks out.
+2. The backend records the customer purchase and allocates relevant line items into vendor-scoped order/fulfillment records.
+3. Each vendor sees and processes its own allocated items.
+4. Each vendor can manage its own fulfillment and shipment progress independently.
+5. A cancellation, return, or fulfillment issue for one vendor's allocation should not automatically alter another vendor's independent allocation.
+6. The customer-facing account provides visibility into the resulting order and shipment information.
+7. Financial attribution and settlement calculations are tracked against the relevant vendor and marketplace rules.
+
+Actual behavior is governed by the current backend implementation, order state transitions, and payment/refund policies. Validate the complete workflow in the target environment before enabling live transactions.
+
+### 5. Marketplace finance
+
+The repository contains finance and payment domain functionality for marketplace operations, including:
+
+- Payment-provider order/payment verification and webhook handling.
+- Refund application, review, approval, and disbursement workflows.
+- Vendor commission and settlement calculations.
+- Vendor wallet and withdrawal workflows.
+- Finance statements and transaction visibility.
+- Reconciliation and duplicate-operation safeguards.
+- Auditability around sensitive financial operations.
+
+Payment capture, refunds, and settlement disbursement must be tested with provider sandbox credentials before production use. Never commit live API keys or webhook secrets.
+
+### 6. Analytics and operational automation
+
+The project includes operational reporting and automation-oriented services. Examples include:
+
+- Sales, product, customer, and inventory analytics.
+- Inventory turnover, stock aging, low-stock monitoring, and reorder signals.
+- Campaign and promotional scheduling where configured.
+- Queue-backed notifications and asynchronous processing.
+- Cart/order recovery and payment/order reconciliation workflows where enabled.
+- Catalog and operational consistency checks.
+
+These capabilities should be described as **analytics and workflow automation**. A dedicated AI/ML recommendation or generative-AI feature is not claimed by this README.
+
+---
+
+## Technology stack
+
+Versions below reflect the project manifests inspected for this documentation; check the package manifests for the exact versions on your branch.
 
 | Layer | Technologies |
 |---|---|
-| **Frontend Framework** | [Next.js](https://nextjs.org/) (App Router, React 19, Turbopack / Webpack) |
-| **Styling & UI** | [Tailwind CSS](https://tailwindcss.com/), Lucide React Icons, Custom Component System |
-| **State Management** | [Zustand](https://github.com/pmndrs/zustand) (Client stores, auth session, cart state) |
-| **Backend Runtime** | [Node.js](https://nodejs.org/) (v18+ LTS, v20+) |
-| **Backend Framework** | [Express](https://expressjs.com/) (RESTful APIs, modular router architecture) |
-| **Database** | [MongoDB](https://www.mongodb.com/) (Mongoose ODM, replica-set transaction support) |
-| **Payment Gateway** | [Razorpay](https://razorpay.com/) (Orders, payments, webhooks, refund API) |
-| **Authentication** | JSON Web Tokens (Access + Refresh tokens with HttpOnly cookies), Google OAuth 2.0 |
-| **Testing** | [Jest](https://jestjs.io/), Supertest, React Testing Library |
+| Frontend framework | Next.js 16, React 19 |
+| Styling | Tailwind CSS 4 |
+| State management | Zustand |
+| Forms and validation | React Hook Form, Zod |
+| HTTP/API client | Axios |
+| UI and motion | Lucide React, Motion, Sonner |
+| Backend runtime | Node.js |
+| Backend framework | Express 5 |
+| Database and ODM | MongoDB, Mongoose 9 |
+| Authentication and security | JWT, bcrypt, Google auth library, Helmet, CORS, express-rate-limit, cookie-parser |
+| Background jobs | Redis, BullMQ, ioredis |
+| Payments | Razorpay SDK; PayPal provider adapter |
+| Shipping | Shiprocket, Delhivery, and configurable shipping adapters |
+| Email | Nodemailer/SMTP and Elastic Email client |
+| File and data utilities | Multer, XLSX, adm-zip, UUID/nanoid |
+| Logging | Pino |
+| Testing and quality | Jest, Supertest, React Testing Library, ESLint, Prettier |
 
 ---
 
-## Repository Directory Layout
+## Integrations and services
+
+Provider support is adapter/configuration based. Availability in a deployment depends on the corresponding credentials, environment variables, network access, and provider account setup.
+
+| Service area | Repository integration |
+|---|---|
+| Payments | Razorpay integration and PayPal provider adapter |
+| Shipping | Shiprocket, Delhivery, and custom shipping adapters |
+| Email | SMTP/Nodemailer and Elastic Email |
+| Media storage | Local storage and S3-compatible storage support |
+| Background processing | Redis and BullMQ workers/queues |
+| Product data | Spreadsheet import/export and ZIP-based image staging |
+
+---
+
+## Security
+
+Security-related implementation areas include:
+
+- JWT-based authentication and session/token handling.
+- Role-based and permission-based authorization for customer, vendor, administrator, and superadmin operations.
+- Password hashing with bcrypt.
+- Request validation and centralized middleware.
+- Security headers with Helmet and controlled CORS configuration.
+- Rate limiting and trusted-proxy-aware request handling.
+- Audit/activity logging for sensitive operational actions.
+- Separation of vendor-scoped data and privileged administrative operations.
+- Safeguards around payment, refund, and settlement workflows.
+
+Security controls must be reviewed against the actual deployment topology. Configure secrets through the hosting environment or a secrets manager; do not place production credentials in source control.
+
+---
+
+## Repository structure
+
+The following is a high-level guide. Some folders and filenames may differ between branches.
 
 ```text
 Buybox-Ecommerce/
-├── backend/                  # Express REST API application
+├── backend/
 │   ├── src/
-│   │   ├── config/           # Database, environment, and payment config
-│   │   ├── constants/        # System constants and RBAC permissions
-│   │   ├── controllers/      # Route controllers (Admin, Vendor, Customer)
-│   │   ├── middlewares/      # Auth, RBAC gate, validation, rate limiting
-│   │   ├── models/           # Mongoose schemas and models
-│   │   ├── repositories/     # Data access and aggregation layer
-│   │   ├── routes/           # Express route definitions
-│   │   ├── services/         # Business logic and domain services
-│   │   └── validators/       # Request payload validation schemas
-│   ├── tests/                # Jest integration and unit test suites
-│   ├── storage/              # Local uploaded assets and media
-│   └── package.json          # Backend dependencies and scripts
-│
-├── frontend/                 # Next.js App Router application
+│   │   ├── config/          # Database and provider configuration
+│   │   ├── constants/       # Domain constants and permissions
+│   │   ├── controllers/     # HTTP controllers
+│   │   ├── middlewares/     # Authentication, authorization, validation
+│   │   ├── models/          # Mongoose models
+│   │   ├── repositories/    # Data access
+│   │   ├── routes/          # API route definitions
+│   │   ├── services/        # Domain and integration services
+│   │   └── validators/      # Request validation
+│   ├── tests/               # Backend tests
+│   ├── storage/             # Local media storage (if configured)
+│   └── package.json
+├── frontend/
 │   ├── src/
-│   │   ├── app/              # Next.js App Router pages and route handlers
-│   │   │   ├── (storefront)/ # Customer storefront routes
-│   │   │   ├── administrator/# Admin and Superadmin console pages
-│   │   │   └── vendor/       # Vendor merchant console pages
-│   │   ├── components/       # Reusable UI component library
-│   │   ├── constants/        # Frontend permissions and config
-│   │   ├── hooks/            # Custom React hooks (auth, permissions)
-│   │   ├── lib/              # Client utilities, Axios instance, helpers
-│   │   ├── services/         # Frontend API service wrappers
-│   │   └── stores/           # Zustand client stores
-│   ├── tests/                # Frontend Jest unit test suites
-│   └── package.json          # Frontend dependencies and scripts
-│
-├── docs/                     # Authoritative platform documentation
-│   ├── architecture/         # System design, UI/UX design standards
-│   ├── api/                  # Authoritative backend API contracts
-│   ├── operations/           # Production deployment & rollback runbooks
-│   ├── security/             # Authorization matrix & authentication flows
-│   ├── database/             # Migration specifications & data models
-│   └── archive/              # Categorized historical phase reports & audits
-│       ├── phase-reports/    # Domain-specific historical reports
-│       └── repository-cleanup-01/ # Cleanup specifications and inventory
-│
-└── package.json              # Root project configuration
+│   │   ├── app/             # Next.js App Router
+│   │   │   ├── (storefront)/# Customer-facing routes
+│   │   │   ├── vendor/      # Vendor console
+│   │   │   └── administrator/ # Admin and superadmin routes
+│   │   ├── components/      # Reusable UI
+│   │   ├── constants/       # Frontend constants and permissions
+│   │   ├── hooks/           # Custom React hooks
+│   │   ├── lib/             # Shared utilities
+│   │   ├── services/        # API service wrappers
+│   │   └── stores/          # Zustand stores
+│   ├── tests/
+│   └── package.json
+├── docs/                    # Project documentation, if present on branch
+└── package.json             # Root scripts and configuration
 ```
 
 ---
 
-## Getting Started & Local Development
+## Local development
 
-### 1. Prerequisites
-- **Node.js:** v18.17.0 or higher (v20+ recommended)
-- **MongoDB:** v6.0 or higher running locally (or MongoDB Atlas connection string)
-- **Git:** Installed and configured
+### Prerequisites
 
-### 2. Clone the Repository
+- Git
+- Node.js version supported by the package manifests (Node.js 20+ is recommended)
+- MongoDB local instance or MongoDB Atlas database
+- Redis, if running queue-backed features locally
+- Provider sandbox credentials for payment, shipping, email, or object storage features you want to exercise
+
+### 1. Clone the repository
+
 ```bash
 git clone https://github.com/pritammondal-dev/Buybox-Ecommerce.git
 cd Buybox-Ecommerce
 ```
 
-### 3. Backend Setup
+### 2. Install dependencies
+
+Use the root scripts and package manager conventions defined in the checked-in package manifests. If installing each application separately:
+
 ```bash
 cd backend
 npm install
-```
 
-Create a `.env` file in `backend/` (refer to `.env.example` if available, or configure as below):
-```ini
-PORT=5000
-NODE_ENV=development
-MONGODB_URI=mongodb://localhost:27017/buybox
-JWT_SECRET=your_jwt_secret_key_here
-JWT_EXPIRES_IN=1d
-REFRESH_TOKEN_SECRET=your_refresh_token_secret_here
-REFRESH_TOKEN_EXPIRES_IN=7d
-CLIENT_URL=http://localhost:3000
-RAZORPAY_KEY_ID=your_razorpay_key_id
-RAZORPAY_KEY_SECRET=your_razorpay_key_secret
-RAZORPAY_WEBHOOK_SECRET=your_razorpay_webhook_secret
-```
-
-Start the backend development server:
-```bash
-npm run dev
-# Server will listen on http://localhost:5000
-```
-
-### 4. Frontend Setup
-```bash
 cd ../frontend
 npm install
 ```
 
-Create a `.env.local` file in `frontend/`:
+### 3. Configure environment variables
+
+Create local environment files based on the actual environment examples and configuration readers in the repository. Do not assume that the illustrative names below cover every feature or match every branch.
+
+Backend configuration commonly includes:
+
+```ini
+NODE_ENV=development
+PORT=5000
+MONGODB_URI=mongodb://127.0.0.1:27017/buybox
+JWT_SECRET=replace_with_a_long_random_secret
+REFRESH_TOKEN_SECRET=replace_with_a_different_long_random_secret
+CLIENT_URL=http://localhost:3000
+```
+
+Frontend configuration commonly includes:
+
 ```ini
 NEXT_PUBLIC_API_URL=http://localhost:5000/api/v1
 NEXT_PUBLIC_SOCKET_URL=http://localhost:5000
 ```
 
-Start the frontend development server:
+Payment, email, OAuth, shipping, Redis, and object-storage settings are provider- and feature-specific. Inspect the backend/frontend configuration code and any checked-in `.env.example` files for the complete required variable names. Keep real secrets out of Git.
+
+### 4. Start the applications
+
+Run the scripts defined by the relevant `package.json` files. A common local development arrangement is:
+
+Backend:
+
 ```bash
+cd backend
 npm run dev
-# Frontend will be accessible at http://localhost:3000
 ```
+
+Frontend (in a second terminal):
+
+```bash
+cd frontend
+npm run dev
+```
+
+The default local URLs used by the project documentation are:
+
+- Frontend: http://localhost:3000
+- Backend: http://localhost:5000
+
+Confirm the configured ports and API base URL for your checked-out branch before starting the applications.
 
 ---
 
-## Testing & Verification
+## Testing and verification
 
-### Backend Tests
-The backend test suite covers authentication, RBAC authorization, refund governance, inventory movements, and customer management:
+Run tests using the scripts declared in the current package manifests. Typical commands include:
+
 ```bash
-# Run specific integration test suite
-npm --prefix backend test -- tests/phase-customer-account-delete-01.test.js --runInBand
-
-# Run all backend tests
+# Backend test suite
 npm --prefix backend test
-```
 
-### Frontend Tests
-The frontend unit test suite covers component behavior, RBAC permission gates, and page rendering:
-```bash
-# Run frontend unit tests
+# Frontend test suite
 npm --prefix frontend test -- --watchAll=false
-```
 
-### Production Build Verification
-To ensure all pages compile cleanly without TypeScript or Webpack errors:
-```bash
+# Frontend production build
 npm --prefix frontend run build
 ```
 
+Use the project-specific test scripts for targeted suites. Before merging or releasing, verify at minimum:
+
+- Customer registration, login, browsing, cart, checkout, and order history.
+- Vendor isolation, catalog updates, stock changes, order acceptance, and fulfillment.
+- Multi-vendor checkout with independent vendor fulfillment and shipment updates.
+- Cancellation, returns, refund authorization, and refund execution.
+- Payment webhooks, duplicate-event handling, and reconciliation.
+- Role/permission enforcement and direct API access restrictions.
+- Responsive storefront and dashboard behavior.
+- Production build, environment configuration, logs, and background workers.
+
+Test reports are point-in-time evidence. Re-run the relevant suites against the exact commit and environment being released.
+
 ---
 
-## Authoritative Documentation Directory
+## Documentation
 
-Explore the dedicated technical documentation located under `docs/`:
+Consult the repository's `docs/` directory when it exists on your branch. It may contain architecture, API, database, security, operations, and historical project documentation. Treat current source code and current operational runbooks as authoritative when documentation and implementation differ.
 
-- [**System Architecture & Standards**](docs/architecture/): Frontend API architecture and vendor dashboard design standards.
-- [**API Contracts**](docs/api/): Authoritative backend endpoint specifications, request payloads, and response envelopes.
-- [**Operations & Deployment**](docs/operations/): Production runbooks, environment setup, and emergency rollback procedures.
-- [**Security & RBAC Matrix**](docs/security/): Route authorization tables, role mappings, and authentication lifecycles.
-- [**Database & Migrations**](docs/database/): Schema migration specifications, indexing strategies, and inventory transitions.
-- [**Historical Phase Archives**](docs/archive/): Comprehensive record of completed development phases, forensic audits, and test reports.
+---
+
+## Configuration and deployment notes
+
+- Use separate development, staging, and production credentials.
+- Configure payment and shipping webhooks with the exact deployed callback URLs.
+- Configure Google OAuth authorized origins and redirect URIs in the provider console.
+- Use HTTPS and secure cookie settings in production.
+- Configure MongoDB backups, indexes, access restrictions, and transaction support as required by the application.
+- Provision Redis for queue-backed features and monitor worker health.
+- Configure persistent media storage and backups; local filesystem storage may not be suitable for ephemeral hosting.
+- Set trusted proxy configuration and rate limits to match the actual infrastructure.
+- Verify email deliverability, domain authentication, and provider limits.
+- Run security, integration, and end-to-end tests before accepting real customer payments.
 
 ---
 
