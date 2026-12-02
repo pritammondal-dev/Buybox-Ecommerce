@@ -29,8 +29,12 @@ import { formatCurrency } from "../../utils/formatCurrency.js";
 import { cn } from "../../utils/cn.js";
 import { getCategoryHref } from "../../utils/category.util.js";
 
+const emptySubscribe = () => () => {};
+
 export function StorefrontHeader({ categories: propCategories, onCartClick, className }) {
+  const isMounted = React.useSyncExternalStore(emptySubscribe, () => true, () => false);
   const { user, isAuthenticated, logout } = useAuth();
+  const showAuthenticated = isMounted && isAuthenticated;
   const { itemCount = 0, subtotal = 0, isHydrated: isCartHydrated } = useCart();
   const { itemCount: wishlistCount = 0, isHydrated: isWishlistHydrated } = useWishlist();
   const { logoUrl, storeName, logoDimensions, isFeatureEnabled } = useStorefrontSettings();
@@ -126,7 +130,7 @@ export function StorefrontHeader({ categories: propCategories, onCartClick, clas
                 aria-label="User account menu"
                 className="flex items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity"
               >
-                {isAuthenticated ? (
+                {showAuthenticated ? (
                   <div className="flex size-9 items-center justify-center rounded-full bg-[#007A55] text-white text-xs font-bold shadow-xs">
                     {user?.firstName?.charAt(0) || "U"}
                   </div>
@@ -137,17 +141,17 @@ export function StorefrontHeader({ categories: propCategories, onCartClick, clas
                 )}
                 <div className="hidden sm:flex flex-col text-left">
                   <span className="text-[11px] text-muted-foreground flex items-center gap-1">
-                    {isAuthenticated ? `Hello, ${user?.firstName || "User"}` : "Hello, Sign in"}
+                    {showAuthenticated ? `Hello, ${user?.firstName || "User"}` : "Hello, Sign in"}
                     <ChevronDown className="size-3 text-muted-foreground opacity-70" />
                   </span>
                   <span className="text-xs font-bold text-foreground">
-                    {isAuthenticated ? "My Account" : "My Account"}
+                    My Account
                   </span>
                 </div>
               </button>
             }
           >
-            {isAuthenticated ? (
+            {showAuthenticated ? (
               <>
                 <DropdownMenuLabel>
                   <p className="font-bold text-foreground text-sm">{user?.firstName} {user?.lastName}</p>
@@ -318,7 +322,7 @@ export function StorefrontHeader({ categories: propCategories, onCartClick, clas
 
               {/* User Banner in Drawer */}
               <div className="pt-3">
-                {isAuthenticated ? (
+                {showAuthenticated ? (
                   <div className="flex items-center gap-3">
                     <div className="flex size-9 items-center justify-center rounded-full bg-[#007A55] text-white text-xs font-bold">
                       {user?.firstName?.charAt(0) || "U"}

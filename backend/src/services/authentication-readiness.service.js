@@ -123,6 +123,21 @@ class AuthenticationReadinessService {
       }
     }
 
+    // 4. Development-only local email capture mode / fallback (never active in production/staging)
+    const nodeEnv = String(process.env.NODE_ENV || env.NODE_ENV || "development")
+      .toLowerCase()
+      .trim();
+    if (
+      nodeEnv === "development" &&
+      (providerType === "dev_capture" || process.env.EMAIL_DISABLE_DEV_FALLBACK !== "true")
+    ) {
+      return {
+        status: "READY",
+        reasonCode: null,
+        reason: null,
+      };
+    }
+
     return {
       status: "NOT_READY",
       reasonCode: "EMAIL_PROVIDER_UNAVAILABLE",

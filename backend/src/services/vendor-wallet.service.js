@@ -3,6 +3,7 @@ const VendorWallet = require("../models/VendorWallet");
 const financialLedgerRepository = require("../repositories/financial-ledger.repository");
 const financialLedgerService = require("./financial-ledger.service");
 const AppError = require("../errors/AppError");
+const { createSafeSearchRegex } = require("../utils/regex.util");
 
 const formatWalletResponse = (wallet, recentEntries = []) => {
   return {
@@ -156,18 +157,20 @@ const listAdminVendorWallets = async ({
   const Vendor = require("../models/Vendor");
 
   if (search && String(search).trim()) {
-    const searchRegex = new RegExp(String(search).trim(), "i");
-    const matchingVendors = await Vendor.find({
-      $or: [
-        { businessName: searchRegex },
-        { storeName: searchRegex },
-        { email: searchRegex },
-        { businessSlug: searchRegex },
-      ],
-    }).select("_id");
+    const searchRegex = createSafeSearchRegex(String(search));
+    if (searchRegex) {
+      const matchingVendors = await Vendor.find({
+        $or: [
+          { businessName: searchRegex },
+          { storeName: searchRegex },
+          { email: searchRegex },
+          { businessSlug: searchRegex },
+        ],
+      }).select("_id");
 
-    const vendorIds = matchingVendors.map((v) => v._id);
-    query.vendorId = { $in: vendorIds };
+      const vendorIds = matchingVendors.map((v) => v._id);
+      query.vendorId = { $in: vendorIds };
+    }
   }
 
   const [wallets, total, aggregateSummary] = await Promise.all([

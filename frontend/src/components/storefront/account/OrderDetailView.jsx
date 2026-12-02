@@ -30,6 +30,7 @@ import { AccountNav } from "./AccountNav.jsx";
 import { OrderStatusBadge } from "./OrderStatusBadge.jsx";
 import { Skeleton } from "../../ui/Skeleton.jsx";
 import { WriteReviewModal } from "../review/WriteReviewModal.jsx";
+import { CancelOrderModal } from "../orders/CancelOrderModal.jsx";
 
 function loadRazorpayScript() {
   return new Promise((resolve) => {
@@ -63,7 +64,6 @@ export function OrderDetailView({ orderId }) {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const [isCancelling, setIsCancelling] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [isRetryingPayment, setIsRetryingPayment] = useState(false);
 
@@ -118,21 +118,7 @@ export function OrderDetailView({ orderId }) {
     };
   }, [orderId, refreshTrigger]);
 
-  const handleCancelOrder = async () => {
-    setIsCancelling(true);
-    try {
-      await orderService.cancelOrder(orderId);
-      toast.success("Order cancelled successfully", {
-        description: "Reserved warehouse stock has been released.",
-      });
-      setShowCancelModal(false);
-      refetchOrder();
-    } catch (err) {
-      toast.error(err?.message || "Could not cancel order.");
-    } finally {
-      setIsCancelling(false);
-    }
-  };
+
 
   const handleRetryPayment = async () => {
     if (!order) return;
@@ -643,7 +629,7 @@ export function OrderDetailView({ orderId }) {
                         >
                           <div className="flex items-center justify-between">
                             <span className="font-bold text-slate-900">
-                              Package {idx + 1}: {pkg.vendorName || "Merchant Partner"}
+                              {pkg.dispatchReference ? `Dispatch ${pkg.dispatchReference}` : `Package ${idx + 1}`}: {pkg.vendorName || pkg.merchantName || "Merchant Partner"}
                             </span>
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
@@ -901,48 +887,13 @@ export function OrderDetailView({ orderId }) {
       </div>
 
       {/* Cancel Order Modal */}
-      {showCancelModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border space-y-4">
-            <div className="flex size-12 items-center justify-center rounded-full bg-red-50 text-red-600 mx-auto">
-              <XCircle className="size-6 stroke-[1.5]" />
-            </div>
-
-            <div className="text-center space-y-1">
-              <h2 className="text-base font-black text-slate-950">
-                Cancel Order {orderNumber}
-              </h2>
-              <p className="text-xs text-slate-600">
-                Are you sure you want to cancel this order? Warehouse inventory reserved for your order will be released. If your payment was captured, an automatic refund will be credited back. Refund processing time may vary depending on the payment provider.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 pt-2">
-              <button
-                type="button"
-                disabled={isCancelling}
-                onClick={() => setShowCancelModal(false)}
-                className="w-full rounded-full border border-slate-200 bg-white py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                Keep Order
-              </button>
-
-              <button
-                type="button"
-                disabled={isCancelling}
-                onClick={handleCancelOrder}
-                className="w-full rounded-full bg-red-600 py-2.5 text-xs font-bold text-white hover:bg-red-700 transition-colors cursor-pointer shadow-xs disabled:opacity-50"
-              >
-                {isCancelling ? "Cancelling..." : "Yes, Cancel Order"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Cancel Order Modal */}
+      <CancelOrderModal
+        order={order}
+        isOpen={showCancelModal}
+        onClose={() => setShowCancelModal(false)}
+        onCancelled={() => refetchOrder()}
+      />
 
       {/* Write Review Modal */}
       {isReviewModalOpen && selectedItemForReview && order && (

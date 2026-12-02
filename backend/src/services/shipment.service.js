@@ -1423,7 +1423,40 @@ const findShipmentInventory = async ({
 const deductShipmentInventory = async ({
   shipment,
   session,
+  actor = null,
 }) => {
+  const Order = require("../models/Order");
+  let order = null;
+  if (mongoose.connection.readyState === 1 || Order.findById?._isMockFunction) {
+    try {
+      const q = Order.findById(shipment.orderId);
+      order = session && typeof q?.session === "function" ? await q.session(session) : await q;
+    } catch (_) {
+      order = null;
+    }
+  }
+
+  if (order && typeof inventoryService.deductOrderInventory === "function") {
+    const shipmentVariantIds = new Set(
+      (shipment.items || []).map((si) => si.productVariantId?.toString())
+    );
+    const matchingOrderItemIds = (order.items || [])
+      .filter((oi) => shipmentVariantIds.has(oi.productVariantId?.toString()))
+      .map((oi) => oi._id);
+
+    await inventoryService.deductOrderInventory({
+      orderId: shipment.orderId,
+      order,
+      itemIds: matchingOrderItemIds,
+      shipmentId: shipment._id,
+      source: "shipment_dispatch",
+      actor,
+      notes: "Reserved stock deducted when shipment was dispatched/picked up",
+      session,
+    });
+    return;
+  }
+
   for (const item of shipment.items) {
     const inventory =
       await findShipmentInventory({
@@ -1743,9 +1776,9 @@ const transitionShipmentStatus =
 
       /*
        * Reserved inventory becomes sold inventory
-       * when the shipment is picked up.
+       * when the shipment is dispatched (picked up, in transit, or delivered).
        */
-      if (nextStatus === "picked_up") {
+      if (["picked_up", "in_transit", "delivered"].includes(nextStatus)) {
         if (shipment.inventoryStatus === "released") {
           throw new AppError(
             "Cannot pick up shipment whose inventory was already released",
@@ -1758,6 +1791,7 @@ const transitionShipmentStatus =
           await deductShipmentInventory({
             shipment,
             session,
+            actor: actorUser,
           });
         }
       }

@@ -11,6 +11,7 @@ import {
   parsePrice,
 } from "../../utils/formatCurrency.js";
 import { cn } from "../../utils/cn.js";
+import { getSafeProductThumbnailUrl } from "../../utils/product-image.util.js";
 
 /**
  * ProductCard
@@ -51,11 +52,7 @@ export function ProductCard({
 
   if (!product) return null;
 
-  const image =
-    product.images?.find((img) => img.isPrimary)?.url ||
-    product.images?.[0]?.url ||
-    product.image ||
-    null;
+  const image = getSafeProductThumbnailUrl(product);
 
   const isVariable = product.productType === "variable";
   const hasEffectivePrice = product.effectivePrice != null && product.isPromotional;

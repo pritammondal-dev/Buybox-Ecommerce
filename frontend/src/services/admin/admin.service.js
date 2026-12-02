@@ -8,48 +8,80 @@ export const dashboardService = {
   },
 };
 
+const unwrapData = (res) => (res && res.data !== undefined ? res.data : res);
+
 export const staffService = {
   list: async (params = {}) => {
     const res = await apiClient.get("/admin/staff", { params });
-    return res?.data?.data || res?.data || res;
+    const unwrapped = unwrapData(res);
+    return unwrapped;
   },
   listStaff: async (params = {}) => {
     const res = await apiClient.get("/admin/staff", { params });
-    return res?.data?.data || res?.data || res;
+    const unwrapped = unwrapData(res);
+    return unwrapped;
   },
   get: async (id) => {
     const res = await apiClient.get(`/admin/staff/${id}`);
-    return res?.data?.data?.staff || res?.data?.data || res;
+    const unwrapped = unwrapData(res);
+    return unwrapped?.staff || unwrapped?.data?.staff || unwrapped;
   },
   create: async (data) => {
     const res = await apiClient.post("/admin/staff", data);
-    return res?.data?.data?.staff || res?.data?.data || res;
+    const unwrapped = unwrapData(res);
+    return unwrapped?.staff || unwrapped?.data?.staff || unwrapped;
   },
   update: async (id, data) => {
     const res = await apiClient.patch(`/admin/staff/${id}`, data);
-    return res?.data?.data || res;
+    const unwrapped = unwrapData(res);
+    return unwrapped?.staff || unwrapped?.data?.staff || unwrapped;
   },
   suspend: async (id) => {
     const res = await apiClient.post(`/admin/staff/${id}/suspend`);
-    return res?.data || res;
+    return unwrapData(res);
+  },
+  deactivate: async (id, data = {}) => {
+    const res = await apiClient.post(`/admin/staff/${id}/deactivate`, data);
+    return unwrapData(res);
   },
   reactivate: async (id) => {
     const res = await apiClient.post(`/admin/staff/${id}/reactivate`);
-    return res?.data || res;
+    return unwrapData(res);
   },
   resetPassword: async (id, newPassword) => {
     const res = await apiClient.post(`/admin/staff/${id}/reset-password`, {
       newPassword,
     });
-    return res?.data || res;
+    return unwrapData(res);
   },
   getSessions: async (id) => {
     const res = await apiClient.get(`/admin/staff/${id}/sessions`);
-    return res?.data?.data || res?.data || res;
+    const unwrapped = unwrapData(res);
+    return unwrapped?.sessions || (Array.isArray(unwrapped) ? unwrapped : []);
   },
   revokeSessions: async (id) => {
     const res = await apiClient.post(`/admin/staff/${id}/revoke-sessions`);
-    return res?.data?.data || res?.data || res;
+    return unwrapData(res);
+  },
+  getTasks: async (id, params = {}) => {
+    const res = await apiClient.get(`/admin/staff/${id}/tasks`, { params });
+    const unwrapped = unwrapData(res);
+    return unwrapped?.tasks || unwrapped;
+  },
+  assignTask: async (id, data) => {
+    const res = await apiClient.post(`/admin/staff/${id}/tasks`, data);
+    const unwrapped = unwrapData(res);
+    return unwrapped?.task || unwrapped?.data?.task || unwrapped;
+  },
+  updateTask: async (id, taskId, data) => {
+    const res = await apiClient.patch(`/admin/staff/${id}/tasks/${taskId}`, data);
+    const unwrapped = unwrapData(res);
+    return unwrapped?.task || unwrapped?.data?.task || unwrapped;
+  },
+  getAuditLogs: async (id, params = {}) => {
+    const res = await apiClient.get(`/admin/staff/${id}/audit-logs`, { params });
+    const unwrapped = unwrapData(res);
+    return unwrapped?.logs || unwrapped;
   },
 };
 
@@ -818,6 +850,43 @@ export const adminOperationsService = {
       amount,
       reason,
     });
+    return res?.data?.data || res?.data || res;
+  },
+  approveRefund: async (id, resolutionNotes = "") => {
+    const res = await apiClient.post(`/payments/admin/refunds/${id}/approve`, {
+      resolutionNotes,
+      notes: resolutionNotes,
+    });
+    return res?.data?.data || res?.data || res;
+  },
+  reconcileRefund: async (id) => {
+    const res = await apiClient.post(`/payments/admin/refunds/${id}/reconcile`);
+    return res?.data?.data || res?.data || res;
+  },
+  rejectRefund: async (id, rejectionReason = "") => {
+    const res = await apiClient.post(`/payments/admin/refunds/${id}/reject`, {
+      rejectionReason,
+    });
+    return res?.data?.data || res?.data || res;
+  },
+  manualReviewRefund: async (id, notes = "") => {
+    const res = await apiClient.post(`/payments/admin/refunds/${id}/manual-review`, {
+      notes,
+    });
+    return res?.data?.data || res?.data || res;
+  },
+  getRefundQueueStatus: async () => {
+    const res = await apiClient.get("/payments/admin/refunds/queue/status");
+    return res?.data?.data || res?.data || res;
+  },
+  pauseRefundQueue: async (reason) => {
+    const res = await apiClient.post("/payments/admin/refunds/queue/pause", {
+      reason,
+    });
+    return res?.data?.data || res?.data || res;
+  },
+  resumeRefundQueue: async () => {
+    const res = await apiClient.post("/payments/admin/refunds/queue/resume");
     return res?.data?.data || res?.data || res;
   },
 

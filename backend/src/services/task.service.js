@@ -4,6 +4,7 @@ const User = require("../models/User");
 const AppError = require("../errors/AppError");
 const { recordAuditLog } = require("./governance.service");
 const { getEffectivePermissions } = require("./authorization.service");
+const { createSafeSearchRegex } = require("../utils/regex.util");
 
 /**
  * List tasks with pagination, search, and filtering.
@@ -40,24 +41,25 @@ const listTasks = async (query = {}, user) => {
   }
 
   if (search) {
-    const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const searchRegex = new RegExp(escaped, "i");
-    if (filter.$or) {
-      filter.$and = [
-        { $or: filter.$or },
-        {
-          $or: [
-            { title: searchRegex },
-            { description: searchRegex },
-          ],
-        },
-      ];
-      delete filter.$or;
-    } else {
-      filter.$or = [
-        { title: searchRegex },
-        { description: searchRegex },
-      ];
+    const searchRegex = createSafeSearchRegex(search);
+    if (searchRegex) {
+      if (filter.$or) {
+        filter.$and = [
+          { $or: filter.$or },
+          {
+            $or: [
+              { title: searchRegex },
+              { description: searchRegex },
+            ],
+          },
+        ];
+        delete filter.$or;
+      } else {
+        filter.$or = [
+          { title: searchRegex },
+          { description: searchRegex },
+        ];
+      }
     }
   }
 

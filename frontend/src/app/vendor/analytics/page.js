@@ -124,7 +124,18 @@ export default function VendorAnalyticsPage() {
       const tData = trendRes?.data?.data || trendRes?.data || trendRes;
 
       setOverviewData(oData);
-      setTrendData(Array.isArray(tData?.trend) ? tData.trend : []);
+      const rawTrend = Array.isArray(tData?.trend)
+        ? tData.trend
+        : Array.isArray(tData?.intervals)
+        ? tData.intervals
+        : [];
+      const normalizedTrend = rawTrend.map((d) => ({
+        ...d,
+        grossSales: Number(d.grossSales ?? d.sales ?? 0),
+        unitsSold: Number(d.unitsSold ?? d.units ?? 0),
+        orderCount: Number(d.orderCount ?? d.orders ?? 0),
+      }));
+      setTrendData(normalizedTrend);
     } catch (err) {
       console.error("Failed to load vendor overview metrics:", err);
       toast.error(err?.response?.data?.message || "Failed to load sales analytics");
@@ -260,8 +271,9 @@ export default function VendorAnalyticsPage() {
   };
 
   const metrics = overviewData?.metrics || {};
-  const comparison = overviewData?.comparison || {};
-  const wallet = overviewData?.authoritativeWallet || {};
+  const rawComparison = overviewData?.comparison || {};
+  const comparison = rawComparison.changes || rawComparison || {};
+  const wallet = overviewData?.authoritativeWallet || overviewData?.wallet || {};
 
   // Maximum value for trend scaling
   const maxTrendSales = useMemo(() => {
@@ -521,6 +533,7 @@ export default function VendorAnalyticsPage() {
           trend={
             compare && comparison.grossSales
               ? {
+                  isPositive: comparison.grossSales.direction !== "negative",
                   direction: comparison.grossSales.direction === "negative" ? "down" : "up",
                   value: comparison.grossSales.display,
                 }
@@ -530,18 +543,19 @@ export default function VendorAnalyticsPage() {
 
         <VendorKpiCard
           title="Net Merchandise Sales"
-          value={formatCurrency(metrics.merchandiseSales)}
+          value={formatCurrency(metrics.merchandiseSales ?? metrics.netSales)}
           subtitle={
-            compare && comparison.merchandiseSales
-              ? `${comparison.merchandiseSales.display} vs prev period`
+            compare && (comparison.merchandiseSales || comparison.netSales)
+              ? `${(comparison.merchandiseSales || comparison.netSales).display} vs prev period`
               : `Discounts applied: ${formatCurrency(metrics.discounts)}`
           }
           icon={TrendingUp}
           trend={
-            compare && comparison.merchandiseSales
+            compare && (comparison.merchandiseSales || comparison.netSales)
               ? {
-                  direction: comparison.merchandiseSales.direction === "negative" ? "down" : "up",
-                  value: comparison.merchandiseSales.display,
+                  isPositive: (comparison.merchandiseSales || comparison.netSales).direction !== "negative",
+                  direction: (comparison.merchandiseSales || comparison.netSales).direction === "negative" ? "down" : "up",
+                  value: (comparison.merchandiseSales || comparison.netSales).display,
                 }
               : null
           }
@@ -559,6 +573,7 @@ export default function VendorAnalyticsPage() {
           trend={
             compare && comparison.unitsSold
               ? {
+                  isPositive: comparison.unitsSold.direction !== "negative",
                   direction: comparison.unitsSold.direction === "negative" ? "down" : "up",
                   value: comparison.unitsSold.display,
                 }
@@ -578,6 +593,7 @@ export default function VendorAnalyticsPage() {
           trend={
             compare && comparison.orderCount
               ? {
+                  isPositive: comparison.orderCount.direction !== "negative",
                   direction: comparison.orderCount.direction === "negative" ? "down" : "up",
                   value: comparison.orderCount.display,
                 }
@@ -613,7 +629,7 @@ export default function VendorAnalyticsPage() {
             <div className="text-lg font-bold text-slate-800 mt-1">
               {metrics.returnsCount || 0}{" "}
               <span className="text-xs font-normal text-slate-400">
-                ({metrics.returnsUnits || 0} units, {formatCurrency(metrics.returnsAmount)})
+                ({metrics.returnsUnits ?? metrics.returnUnits ?? 0} units, {formatCurrency(metrics.returnsAmount ?? metrics.returnAmount ?? 0)})
               </span>
             </div>
           </div>
@@ -628,7 +644,7 @@ export default function VendorAnalyticsPage() {
               Marketplace Commission
             </div>
             <div className="text-lg font-bold text-slate-800 mt-1">
-              {formatCurrency(metrics.commission)}
+              {formatCurrency(metrics.commission ?? metrics.commissionAmount ?? 0)}
             </div>
           </div>
           <div className="p-2.5 rounded-lg bg-emerald-50 text-[#007A55]">
@@ -854,8 +870,8 @@ export default function VendorAnalyticsPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {productsData.map((prod) => {
-                  const onHand = Number(prod.totalStockOnHand || 0);
-                  const available = Number(prod.totalAvailableStock || 0);
+                  const onHand = Number(prod.totalStockOnHand ?? prod.currentStock ?? 0);
+                  const available = Number(prod.totalAvailableStock ?? prod.availableStock ?? 0);
                   const isOutOfStock = available <= 0;
                   const isLowStock = available > 0 && available <= 5;
 

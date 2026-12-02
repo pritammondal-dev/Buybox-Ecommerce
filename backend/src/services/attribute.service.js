@@ -3,6 +3,7 @@ const Attribute = require("../models/Attribute");
 const Category = require("../models/Category");
 const AppError = require("../errors/AppError");
 const { recordAuditLog } = require("./governance.service");
+const { createSafeSearchRegex } = require("../utils/regex.util");
 
 /**
  * List attributes with flexible filtering
@@ -37,11 +38,13 @@ const listAttributes = async ({
   }
 
   if (search && search.trim()) {
-    const s = search.trim();
-    query.$or = [
-      { name: { $regex: s, $options: "i" } },
-      { slug: { $regex: s, $options: "i" } },
-    ];
+    const searchRegex = createSafeSearchRegex(search);
+    if (searchRegex) {
+      query.$or = [
+        { name: searchRegex },
+        { slug: searchRegex },
+      ];
+    }
   }
 
   const pageNum = Math.max(1, parseInt(page, 10) || 1);

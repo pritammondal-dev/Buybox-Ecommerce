@@ -401,6 +401,52 @@ const getVendorBalancesFromLedger = async (
   let totalPaidOutMinor = 0;
   let totalRefundedMinor = 0;
 
+  // Track payout disbursements and qualifying reversals
+  const payoutDisbursements = [];
+  const payoutByJournalId = new Map();
+  const payoutByPayoutId = new Map();
+
+  // First pass: identify and index all payout disbursements
+  for (const entry of entries) {
+    const minor = toMinorUnits(entry.amount);
+    const code = entry.accountCode;
+    const isDebit = entry.direction === FINANCIAL_ENTRY_DIRECTIONS.DEBIT;
+
+    const isDisbursement =
+      (entry.entryType === FINANCIAL_ENTRY_TYPES.PAYOUT_PAID &&
+        isDebit &&
+        code === LEDGER_ACCOUNTS.VENDOR_RESERVED_PAYOUT) ||
+      (!code && isDebit && entry.entryType === FINANCIAL_ENTRY_TYPES.PAYOUT);
+
+    if (isDisbursement) {
+      const journalIdStr = entry.journalId ? String(entry.journalId) : null;
+      const payoutIdStr = entry.payoutId ? String(entry.payoutId) : null;
+
+      let pRecord = null;
+      if (journalIdStr && payoutByJournalId.has(journalIdStr)) {
+        pRecord = payoutByJournalId.get(journalIdStr);
+      } else if (payoutIdStr && payoutByPayoutId.has(payoutIdStr)) {
+        pRecord = payoutByPayoutId.get(payoutIdStr);
+      }
+
+      if (pRecord) {
+        pRecord.paidMinor += minor;
+      } else {
+        pRecord = {
+          journalId: journalIdStr,
+          payoutId: payoutIdStr,
+          paidMinor: minor,
+          reversedMinor: 0,
+          appliedReversalKeys: new Set(),
+        };
+        payoutDisbursements.push(pRecord);
+        if (journalIdStr) payoutByJournalId.set(journalIdStr, pRecord);
+        if (payoutIdStr) payoutByPayoutId.set(payoutIdStr, pRecord);
+      }
+    }
+  }
+
+  // Second pass: Calculate balances and match qualifying reversals
   for (const entry of entries) {
     const minor = toMinorUnits(entry.amount);
     const code = entry.accountCode;
@@ -441,16 +487,42 @@ const getVendorBalancesFromLedger = async (
       totalEarnedMinor += minor;
     }
 
-    // 5. Total Paid Out (count disbursement from reserved payout account)
-    if (
-      entry.entryType === FINANCIAL_ENTRY_TYPES.PAYOUT_PAID &&
-      isDebit &&
-      code === LEDGER_ACCOUNTS.VENDOR_RESERVED_PAYOUT
-    ) {
-      totalPaidOutMinor += minor;
-    } else if (!code && isDebit && entry.entryType === FINANCIAL_ENTRY_TYPES.PAYOUT) {
-      // Legacy unclassified payout debit
-      totalPaidOutMinor += minor;
+    // 5. Total Paid Out Qualifying Reversal tracking
+    const isQualifyingReversal =
+      isCredit &&
+      (code === LEDGER_ACCOUNTS.VENDOR_RESERVED_PAYOUT || !code) &&
+      ([FINANCIAL_ENTRY_TYPES.REVERSAL, "payout_reversal"].includes(entry.entryType) ||
+        Boolean(entry.reversalOfJournalId) ||
+        entry.sourceEvent === "payout_reversed" ||
+        entry.sourceEvent === "journal_reversed");
+
+    if (isQualifyingReversal) {
+      const reversalJournalId = entry.reversalOfJournalId ? String(entry.reversalOfJournalId) : null;
+      const reversalPayoutId = entry.payoutId ? String(entry.payoutId) : null;
+
+      let targetPayout = null;
+      if (reversalJournalId && payoutByJournalId.has(reversalJournalId)) {
+        targetPayout = payoutByJournalId.get(reversalJournalId);
+      } else if (reversalPayoutId && payoutByPayoutId.has(reversalPayoutId)) {
+        targetPayout = payoutByPayoutId.get(reversalPayoutId);
+      } else if (entry.journalId && String(entry.journalId).startsWith("JRN-REV-")) {
+        const strippedId = String(entry.journalId).replace(/^JRN-REV-/, "");
+        if (payoutByJournalId.has(strippedId)) {
+          targetPayout = payoutByJournalId.get(strippedId);
+        }
+      }
+
+      if (targetPayout) {
+        const reversalKey = String(
+          entry._id || entry.idempotencyKey || `${entry.journalId || "rev"}_${minor}`
+        );
+        if (!targetPayout.appliedReversalKeys.has(reversalKey)) {
+          targetPayout.appliedReversalKeys.add(reversalKey);
+          const remainingReversible = Math.max(0, targetPayout.paidMinor - targetPayout.reversedMinor);
+          const deduction = Math.min(minor, remainingReversible);
+          targetPayout.reversedMinor += deduction;
+        }
+      }
     }
 
     // 6. Cumulative Refunds Deducted
@@ -464,6 +536,13 @@ const getVendorBalancesFromLedger = async (
       totalRefundedMinor += minor;
     }
   }
+
+  // Calculate final totalPaidOutMinor across all registered disbursements
+  for (const p of payoutDisbursements) {
+    const netPayout = Math.max(0, p.paidMinor - p.reversedMinor);
+    totalPaidOutMinor += netPayout;
+  }
+  totalPaidOutMinor = Math.max(0, totalPaidOutMinor);
 
   // Also calculate total commission from platform revenue entries tagged to this vendor
   const FinancialLedgerEntry = require("../models/FinancialLedgerEntry");
@@ -1202,7 +1281,9 @@ const postRefundReversalJournal = async (
 ) => {
   if (!refundDoc) return null;
 
-  const refundAmountNum = Number(refundDoc.amount?.toString() || 0);
+  const refundAmountNum = reversalCalc?.totalRefundAmount !== undefined
+    ? Number(reversalCalc.totalRefundAmount?.toString() || 0)
+    : Number(refundDoc.amount?.toString() || 0);
   if (refundAmountNum <= 0) return null;
 
   const currency = normalizeCurrency(refundDoc.currency || "INR");
@@ -1234,8 +1315,9 @@ const postRefundReversalJournal = async (
     ? LEDGER_ACCOUNTS.VENDOR_AVAILABLE_EARNINGS
     : LEDGER_ACCOUNTS.VENDOR_PENDING_EARNINGS;
 
-  const journalId = `JRN-REF-${refundDoc._id}`;
-  const idempotencyKey = `ref_rev_${refundDoc._id}`;
+  const suffix = vendorId ? `_${vendorId}` : "";
+  const journalId = `JRN-REF-${refundDoc._id}${suffix}`;
+  const idempotencyKey = `ref_rev_${refundDoc._id}${suffix}`;
 
   const entries = [
     // Debits

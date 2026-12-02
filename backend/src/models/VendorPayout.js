@@ -7,9 +7,11 @@ const {
 const VENDOR_PAYOUT_STATUSES = Object.freeze({
   PENDING: "pending",
   PROCESSING: "processing",
+  PENDING_CONFIRMATION: "pending_confirmation",
   PAID: "paid",
   FAILED: "failed",
   CANCELLED: "cancelled",
+  RECONCILIATION_REQUIRED: "reconciliation_required",
 });
 
 const vendorPayoutSchema = new mongoose.Schema(
@@ -58,6 +60,57 @@ const vendorPayoutSchema = new mongoose.Schema(
     providerReference: {
       type: String,
       trim: true,
+      default: null,
+    },
+
+    providerPayoutId: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+
+    bankReference: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+
+    initiatedAt: {
+      type: Date,
+      default: null,
+    },
+
+    lastVerifiedStatus: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+
+    verifiedAt: {
+      type: Date,
+      default: null,
+    },
+
+    verificationSource: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+
+    transferProofRef: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+
+    bankTransferDate: {
+      type: Date,
+      default: null,
+    },
+
+    settledBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
       default: null,
     },
 

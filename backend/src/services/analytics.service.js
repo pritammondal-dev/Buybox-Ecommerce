@@ -273,7 +273,6 @@ class AnalyticsService {
 
     const vendor = await Vendor.findOne({
       userId,
-      isActive: true,
       deletedAt: null,
     });
 
@@ -470,6 +469,14 @@ class AnalyticsService {
       orderCount: Number(orderCount) || 0,
       averageOrderValue,
       commissionAmount: formatMoney(commission),
+      commission: formatMoney(commission),
+      cancelledOrdersCount: 0,
+      cancelledOrdersAmount: "0.00",
+      returnsCount: 0,
+      returnUnits: 0,
+      returnsUnits: 0,
+      returnAmount: "0.00",
+      returnsAmount: "0.00",
       refunds: null,
       refundAttributionAvailable: false,
       refundAttributionNote:
@@ -499,6 +506,17 @@ class AnalyticsService {
       const prevOrders = compOverview?.orderCount ? Number(compOverview.orderCount) : 0;
       const prevAov = prevOrders > 0 ? prevNet / prevOrders : 0;
 
+      const changes = {
+        grossSales: calculatePercentageChange(grossSalesNum, prevGross),
+        netSales: calculatePercentageChange(merchandiseSalesNum, prevNet),
+        unitsSold: calculatePercentageChange(unitsSold, prevUnits),
+        orderCount: calculatePercentageChange(orderCount, prevOrders),
+        averageOrderValue: calculatePercentageChange(
+          orderCount > 0 ? merchandiseSalesNum / orderCount : 0,
+          prevAov
+        ),
+      };
+
       comparison = {
         period: compRange.period,
         startDate: compRange.startDate.toISOString(),
@@ -510,16 +528,12 @@ class AnalyticsService {
           orderCount: prevOrders,
           averageOrderValue: prevAov.toFixed(2),
         },
-        changes: {
-          grossSales: calculatePercentageChange(grossSalesNum, prevGross),
-          netSales: calculatePercentageChange(merchandiseSalesNum, prevNet),
-          unitsSold: calculatePercentageChange(unitsSold, prevUnits),
-          orderCount: calculatePercentageChange(orderCount, prevOrders),
-          averageOrderValue: calculatePercentageChange(
-            orderCount > 0 ? merchandiseSalesNum / orderCount : 0,
-            prevAov
-          ),
-        },
+        changes,
+        grossSales: changes.grossSales,
+        netSales: changes.netSales,
+        unitsSold: changes.unitsSold,
+        orderCount: changes.orderCount,
+        averageOrderValue: changes.averageOrderValue,
       };
     }
 
@@ -542,7 +556,9 @@ class AnalyticsService {
         metrics.cancelledOrdersAmount = Number(cancelledStats?.amount || 0).toFixed(2);
         metrics.returnsCount = returnsStats?.count || 0;
         metrics.returnUnits = returnsStats?.units || 0;
+        metrics.returnsUnits = returnsStats?.units || 0;
         metrics.returnAmount = Number(returnsStats?.amount || 0).toFixed(2);
+        metrics.returnsAmount = Number(returnsStats?.amount || 0).toFixed(2);
       } catch {
         // Operational stats optional fallback
       }
@@ -687,7 +703,9 @@ class AnalyticsService {
       netSales: formatMoney(item.netSales),
       orderCount: item.orderCount || 0,
       currentStock: item.currentStock || 0,
+      totalStockOnHand: item.currentStock || 0,
       availableStock: item.availableStock || 0,
+      totalAvailableStock: item.availableStock || 0,
     }));
 
     return {
@@ -893,11 +911,18 @@ class AnalyticsService {
 
       const existing = trendMap.get(dateKey);
 
+      const existingSales = existing ? (typeof existing.sales === "number" ? existing.sales : Number(existing.sales?.toString() || 0)) : 0;
+      const existingUnits = existing ? Number(existing.units) || 0 : 0;
+      const existingOrders = existing ? Number(existing.orders) || 0 : 0;
+
       buckets.push({
         date: dateKey,
         sales: existing ? formatMoney(existing.sales) : "0.00",
-        units: existing ? Number(existing.units) || 0 : 0,
-        orders: existing ? Number(existing.orders) || 0 : 0,
+        grossSales: existingSales,
+        units: existingUnits,
+        unitsSold: existingUnits,
+        orders: existingOrders,
+        orderCount: existingOrders,
       });
 
       current.setUTCDate(current.getUTCDate() + 1);

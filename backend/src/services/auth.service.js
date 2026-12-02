@@ -1140,6 +1140,15 @@ const authenticateGoogleUser = async ({ idToken, ipAddress = null, userAgent = n
 
     if (user) {
       actorId = user._id;
+
+      if (!user.isActive || user.deletedAt) {
+        throw new AppError(
+          "Account is inactive or deactivated. Please contact customer support.",
+          403,
+          "ACCOUNT_INACTIVE"
+        );
+      }
+
       const session = await createCustomerSession({ user, ipAddress, userAgent });
       await AuthAuditService.recordEvent({
         action: AUDIT_ACTIONS.GOOGLE_LOGIN_SUCCESS,
@@ -1156,6 +1165,25 @@ const authenticateGoogleUser = async ({ idToken, ipAddress = null, userAgent = n
 
     if (existingEmailUser) {
       actorId = existingEmailUser._id;
+
+      // Check administrative account status (Suspension / Deactivation)
+      if (!existingEmailUser.isActive || existingEmailUser.deletedAt) {
+        throw new AppError(
+          "Account is inactive or deactivated. Please contact customer support.",
+          403,
+          "ACCOUNT_INACTIVE"
+        );
+      }
+
+      // Enforce customer portal RBAC boundary: Reject internal staff
+      if (["super_admin", "admin", "editor", "manager", "support"].includes(existingEmailUser.role)) {
+        throw new AppError(
+          "Access restricted. Privileged staff accounts must sign in through the administrator portal.",
+          403,
+          "STAFF_PORTAL_REQUIRED"
+        );
+      }
+
       // Safe Account Linking: Require existing account to be independently verified
       if (!existingEmailUser.isEmailVerified) {
         throw new AppError(

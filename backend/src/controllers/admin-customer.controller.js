@@ -12,32 +12,64 @@ const CouponRedemption = require("../models/CouponRedemption");
 const AppError = require("../errors/AppError");
 const Cart = require("../models/Cart");
 const RefreshToken = require("../models/RefreshToken");
+const AuditLog = require("../models/AuditLog");
 const { hashPassword } = require("../utils/password");
 const { recordAuditLog } = require("../services/governance.service");
+const customerDeletionService = require("../services/customer-deletion.service");
 
 /**
  * List all customers with pagination, search, and status filters.
+ * Supports active and dedicated deactivated customer listings.
  */
 const listCustomers = async (req, res, next) => {
   try {
-    const { page = 1, limit = 20, search, isEmailVerified, isActive, includeDeleted } = req.query;
+    const {
+      page = 1,
+      limit = 20,
+      search,
+      isEmailVerified,
+      isActive,
+      includeDeleted,
+      status,
+      sortBy,
+      sortOrder,
+    } = req.query;
+
+    let normalizedStatus = null;
+    if (status !== undefined && status !== null && status !== "") {
+      normalizedStatus = String(status).toLowerCase().trim();
+      if (!["active", "deactivated", "all"].includes(normalizedStatus)) {
+        throw new AppError(
+          "Invalid status filter. Permitted values are 'active', 'deactivated', or 'all'.",
+          400,
+          "INVALID_STATUS_FILTER"
+        );
+      }
+    }
 
     const query = { role: "customer" };
 
-    if (includeDeleted !== "true") {
+    if (normalizedStatus === "deactivated") {
+      // Must be deactivated (deletedAt is set)
+      query.deletedAt = { $ne: null };
+    } else if (normalizedStatus === "active") {
+      // Must be active / non-deactivated
+      query.deletedAt = null;
+    } else if (includeDeleted !== "true") {
+      // Default legacy behavior: exclude deleted accounts
       query.deletedAt = null;
     }
 
-    if (isEmailVerified !== undefined) {
+    if (isEmailVerified !== undefined && isEmailVerified !== "") {
       query.isEmailVerified = isEmailVerified === "true";
     }
 
-    if (isActive !== undefined) {
+    if (isActive !== undefined && isActive !== "") {
       query.isActive = isActive === "true";
     }
 
-    if (search) {
-      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (search && search.trim()) {
+      const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const regex = new RegExp(escaped, "i");
       query.$or = [
         { firstName: regex },
@@ -47,16 +79,24 @@ const listCustomers = async (req, res, next) => {
       ];
     }
 
+    let sort = normalizedStatus === "deactivated" ? { deletedAt: -1, createdAt: -1 } : { createdAt: -1 };
+    if (sortBy) {
+      const order = sortOrder === "asc" ? 1 : -1;
+      sort = { [sortBy]: order };
+    }
+
     const skip = (Number(page) - 1) * Number(limit);
 
-    const [users, total] = await Promise.all([
+    const [users, total, totalActive, totalDeactivated] = await Promise.all([
       User.find(query)
         .select("-password")
-        .sort({ createdAt: -1 })
+        .sort(sort)
         .skip(skip)
         .limit(Number(limit))
         .lean(),
       User.countDocuments(query),
+      User.countDocuments({ role: "customer", deletedAt: null }),
+      User.countDocuments({ role: "customer", deletedAt: { $ne: null } }),
     ]);
 
     const userIds = users.map((u) => u._id);
@@ -93,6 +133,62 @@ const listCustomers = async (req, res, next) => {
       }
     }
 
+    // Resolve deactivation audit records for deactivated customers
+    const deactivatedUserIds = users
+      .filter((u) => u.deletedAt)
+      .map((u) => u._id);
+
+    const deactivationActorMap = new Map();
+    const deactivationReasonMap = new Map();
+
+    if (deactivatedUserIds.length > 0) {
+      const stringAndObjIds = [
+        ...deactivatedUserIds,
+        ...deactivatedUserIds.map((id) => id.toString()),
+      ];
+      const logs = await AuditLog.find({
+        action: "customer.deleted",
+        targetId: { $in: stringAndObjIds },
+      })
+        .sort({ createdAt: -1 })
+        .lean();
+
+      const actorIdsToFetch = new Set();
+      for (const log of logs) {
+        const targetKey = log.targetId?.toString();
+        if (targetKey && !deactivationReasonMap.has(targetKey)) {
+          deactivationReasonMap.set(targetKey, log.reason || null);
+          if (log.actorId) {
+            actorIdsToFetch.add(log.actorId.toString());
+            deactivationActorMap.set(targetKey, log.actorId.toString());
+          }
+        }
+      }
+
+      if (actorIdsToFetch.size > 0) {
+        const actors = await User.find({ _id: { $in: [...actorIdsToFetch] } })
+          .select("firstName lastName email role")
+          .lean();
+        const actorObjMap = new Map();
+        for (const act of actors) {
+          const name = `${act.firstName || ""} ${act.lastName || ""}`.trim() || act.email;
+          actorObjMap.set(act._id.toString(), {
+            id: act._id,
+            name,
+            email: act.email,
+            role: act.role,
+          });
+        }
+        for (const [targetKey, actId] of deactivationActorMap.entries()) {
+          if (actorObjMap.has(actId)) {
+            deactivationActorMap.set(targetKey, actorObjMap.get(actId));
+          } else {
+            deactivationActorMap.set(targetKey, { id: actId, name: "Administrator" });
+          }
+        }
+      }
+    }
+
     const items = users.map((u) => {
       const cust = customerMap.get(u._id.toString()) || null;
       const addr = addressMap.get(u._id.toString()) || null;
@@ -108,6 +204,10 @@ const listCustomers = async (req, res, next) => {
         lastName: u.lastName,
         email: u.email,
         isActive: u.isActive,
+        deletedAt: u.deletedAt || null,
+        deactivatedAt: u.deletedAt || null,
+        deactivatedBy: deactivationActorMap.get(u._id.toString()) || null,
+        deactivationReason: deactivationReasonMap.get(u._id.toString()) || null,
         isEmailVerified: u.isEmailVerified,
         lastLoginAt: u.lastLoginAt,
         createdAt: u.createdAt,
@@ -124,6 +224,8 @@ const listCustomers = async (req, res, next) => {
       data: {
         customers: items,
         total,
+        activeCount: totalActive,
+        deactivatedCount: totalDeactivated,
         page: Number(page),
         limit: Number(limit),
         totalPages: Math.ceil(total / Number(limit)) || 1,
@@ -858,6 +960,37 @@ const deleteCustomer = async (req, res, next) => {
   }
 };
 
+/**
+ * Permanently delete a deactivated customer account (Super Admin only).
+ * Irreversibly purges personal records while preserving anonymized financial records.
+ */
+const permanentDeleteCustomer = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { reason = "Super Admin permanent deletion" } = req.body || {};
+    const actorId = req.user._id || req.user.id;
+
+    if (id.toString() === actorId.toString()) {
+      throw new AppError("Administrators cannot delete their own account", 400, "CANNOT_DELETE_SELF");
+    }
+
+    const result = await customerDeletionService.executeSuperAdminPermanentDeletion({
+      userId: id,
+      reason,
+      actorId,
+      req,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "Customer account permanently deleted successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   listCustomers,
   getCustomer,
@@ -868,4 +1001,5 @@ module.exports = {
   reactivateCustomer,
   resetCustomerPassword,
   deleteCustomer,
+  permanentDeleteCustomer,
 };

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Users,
+  UserX,
   Search,
   CheckCircle,
   XCircle,
@@ -31,6 +32,8 @@ export default function AdminCustomersPage() {
   const [activeFilter, setActiveFilter] = useState("");
   const [verifiedFilter, setVerifiedFilter] = useState("");
   const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 1 });
+  const [activeCount, setActiveCount] = useState(null);
+  const [deactivatedCount, setDeactivatedCount] = useState(0);
   const [actionSuccess, setActionSuccess] = useState(null);
   const [confirmTarget, setConfirmTarget] = useState(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
@@ -39,7 +42,7 @@ export default function AdminCustomersPage() {
     setLoading(true);
     setError(null);
     try {
-      const params = { page, limit: 20 };
+      const params = { page, limit: 20, status: "active" };
       if (search) params.search = search;
       if (activeFilter) params.isActive = activeFilter;
       if (verifiedFilter) params.isEmailVerified = verifiedFilter;
@@ -51,6 +54,12 @@ export default function AdminCustomersPage() {
         total: result?.total || 0,
         totalPages: result?.totalPages || 1,
       });
+      if (result?.activeCount !== undefined) {
+        setActiveCount(result.activeCount);
+      }
+      if (result?.deactivatedCount !== undefined) {
+        setDeactivatedCount(result.deactivatedCount);
+      }
     } catch (err) {
       setError(
         err?.response?.data?.message ||
@@ -126,8 +135,38 @@ export default function AdminCustomersPage() {
         </div>
 
         <div className="text-xs text-slate-500 font-semibold bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-200">
-          Total Customers: <span className="text-slate-900 font-bold">{pagination.total}</span>
+          Active Accounts: <span className="text-slate-900 font-bold">{pagination.total}</span>
         </div>
+      </div>
+
+      {/* View Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200">
+        <Link
+          href="/administrator/customers"
+          className="pb-3 px-4 text-xs font-bold transition-colors border-b-2 flex items-center gap-2 border-[#004D38] text-[#004D38]"
+        >
+          <Users className="size-4" />
+          <span>Active Customers</span>
+          <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-100 text-[#004D38] font-bold">
+            {activeCount !== null ? activeCount : pagination.total}
+          </span>
+        </Link>
+        <Link
+          href="/administrator/customers/deactivated"
+          className="pb-3 px-4 text-xs font-bold transition-colors border-b-2 flex items-center gap-2 border-transparent text-slate-500 hover:text-slate-800"
+        >
+          <UserX className="size-4" />
+          <span>Deactivated Customers</span>
+          {deactivatedCount > 0 ? (
+            <span className="px-2 py-0.5 rounded-full text-[10px] bg-rose-100 text-rose-700 font-bold">
+              {deactivatedCount}
+            </span>
+          ) : (
+            <span className="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-500 font-semibold">
+              0
+            </span>
+          )}
+        </Link>
       </div>
 
       {actionSuccess && (

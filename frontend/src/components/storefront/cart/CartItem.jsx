@@ -6,6 +6,8 @@ import { Trash2, ImageOff, Loader2 } from "lucide-react";
 import { formatCurrency, parsePrice } from "../../../utils/formatCurrency.js";
 import { QuantitySelector } from "../QuantitySelector.jsx";
 import { cn } from "../../../utils/cn.js";
+import { SafeImage } from "../common/SafeImage.jsx";
+import { DEFAULT_PRODUCT_IMAGE } from "../../../utils/product-image.util.js";
 
 export function CartItem({
   item,
@@ -41,21 +43,12 @@ export function CartItem({
           className="relative size-20 shrink-0 overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50 group block"
           tabIndex={-1}
         >
-          {image ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
-              src={image}
-              alt={title}
-              className="size-full object-cover transition-transform duration-500 group-hover:scale-105"
-            />
-          ) : (
-            <div className="flex size-full flex-col items-center justify-center gap-1 text-slate-400 bg-slate-50 select-none">
-              <ImageOff className="size-6 stroke-[1.5]" aria-hidden="true" />
-              <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">
-                No Image
-              </span>
-            </div>
-          )}
+          <SafeImage
+            src={image}
+            fallbackSrc={DEFAULT_PRODUCT_IMAGE}
+            alt={title}
+            className="size-full object-cover transition-transform duration-500 group-hover:scale-105"
+          />
         </Link>
 
         <div className="min-w-0 flex-1 space-y-1">

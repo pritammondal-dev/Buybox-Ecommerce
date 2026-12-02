@@ -77,12 +77,16 @@ router.get(
 
 router.get(
   "/vendor/export",
+  authenticateVendor,
+  requireApprovedVendor,
   requirePermissions(PERMISSIONS.ORDERS_READ_OWN),
   fulfillmentOpsController.exportOrders
 );
 
 router.get(
   "/vendor/export/items",
+  authenticateVendor,
+  requireApprovedVendor,
   requirePermissions(PERMISSIONS.ORDERS_READ_OWN),
   fulfillmentOpsController.exportOrderItems
 );
@@ -171,12 +175,16 @@ router.post(
 // Vendor-scoped orders (must precede /:id)
 router.get(
   "/vendor/my",
+  authenticateVendor,
+  requireApprovedVendor,
   requirePermissions(PERMISSIONS.ORDERS_READ_OWN),
   orderController.getMyVendorOrders
 );
 
 router.get(
   "/vendor/my/:orderId",
+  authenticateVendor,
+  requireApprovedVendor,
   requirePermissions(PERMISSIONS.ORDERS_READ_OWN),
   validate(vendorOrderIdSchema, "params"),
   orderController.getMyVendorOrderById
@@ -191,6 +199,13 @@ router.post(
 
 // Packing slip for order
 router.get(
+  "/admin/:id/packing-slip",
+  authenticate,
+  requirePermissions(PERMISSIONS.ORDERS_READ),
+  fulfillmentOpsController.getOrderPackingSlip
+);
+
+router.get(
   "/:id/packing-slip",
   authenticate,
   requirePermissions(PERMISSIONS.ORDERS_READ),
@@ -204,6 +219,13 @@ router.get(
   authenticateGuestOrCustomer,
   validate(orderIdSchema, "params"),
   orderController.getOrderActivity
+);
+
+router.get(
+  "/:id/refund-progress",
+  authenticateGuestOrCustomer,
+  validate(orderIdSchema, "params"),
+  orderController.getOrderRefundProgress
 );
 
 router.get(

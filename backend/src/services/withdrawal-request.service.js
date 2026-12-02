@@ -4,10 +4,15 @@ const VendorPayout = require("../models/VendorPayout");
 const { VENDOR_PAYOUT_STATUSES } = require("../models/VendorPayout");
 const VendorWallet = require("../models/VendorWallet");
 const Vendor = require("../models/Vendor");
+const User = require("../models/User");
 const VendorBankAccount = require("../models/VendorBankAccount");
 const AuditLog = require("../models/AuditLog");
 const AppError = require("../errors/AppError");
 const logger = require("../config/logger");
+const { isSuperAdmin } = require("../middlewares/authorization.middleware");
+const {
+  isValidBankingReference,
+} = require("../validators/finance/withdrawal-request.validator");
 
 const withdrawalRequestRepository = require("../repositories/withdrawal-request.repository");
 const financialLedgerService = require("./financial-ledger.service");
@@ -665,6 +670,19 @@ const processWithdrawalPayout = async ({
     throw new AppError("No linked payout record found for this withdrawal", 400, "MISSING_PAYOUT_RECORD");
   }
 
+  const currentEnv = String(process.env.NODE_ENV || "development").trim().toLowerCase();
+  if (currentEnv === "production") {
+    logger.error(
+      { withdrawalId, payoutId: withdrawal.payoutId, env: currentEnv },
+      "SECURITY_VIOLATION: Attempted automated payout processing with sandbox adapter in production"
+    );
+    throw new AppError(
+      "PayoutSandboxAdapter is strictly prohibited in production. An authoritative banking rail integration (e.g. RazorpayX) or manual bank transfer settlement is required.",
+      500,
+      "SANDBOX_PAYOUT_PROHIBITED_IN_PRODUCTION"
+    );
+  }
+
   // 1. Dispatch through clearly marked sandbox transfer adapter
   const transferResult = await payoutSandboxAdapter.initiateTransfer({
     payoutId: withdrawal.payoutId,
@@ -763,19 +781,67 @@ const processWithdrawalPayout = async ({
 };
 
 /**
- * Payout Completion:
- * Confirms definitive transfer completion, records provider reference,
- * and posts disbursement double-entry journal to clear reserved funds.
+ * Payout Completion / Verified Banking Settlement:
+ * Confirms definitive transfer completion, validates banking reference / UTR,
+ * enforces superadmin authority, separation of duties, duplicate UTR prevention,
+ * records audit fields, and posts disbursement double-entry journal to clear reserved funds.
  */
 const markWithdrawalPaid = async ({
   withdrawalId,
   providerReference = null,
+  bankReference = null,
+  transferProofRef = null,
+  bankTransferDate = null,
+  confirmationNote = null,
+  confirmedByTreasury = false,
+  actor = null,
   actorId = null,
   ipAddress = null,
   userAgent = null,
 }) => {
   if (!mongoose.isValidObjectId(withdrawalId)) {
     throw new AppError("Invalid withdrawal ID", 400, "INVALID_WITHDRAWAL_ID");
+  }
+
+  // 1. Authorize: Superadmin role is required to settle payouts
+  let resolvedActor = actor;
+  const effectiveActorId = resolvedActor?._id || resolvedActor?.id || actorId;
+  if (!resolvedActor && effectiveActorId && mongoose.isValidObjectId(effectiveActorId)) {
+    resolvedActor = await User.findById(effectiveActorId).select("role roles isSuperAdmin").lean();
+  }
+
+  if (resolvedActor) {
+    const actorRole = resolvedActor.role || (Array.isArray(resolvedActor.roles) && resolvedActor.roles[0]);
+    const hasSuperAdmin =
+      isSuperAdmin(actorRole) ||
+      resolvedActor.isSuperAdmin === true ||
+      (Array.isArray(resolvedActor.roles) && resolvedActor.roles.some(isSuperAdmin));
+
+    if (!hasSuperAdmin) {
+      throw new AppError(
+        "Access denied. Superadmin authority required to settle payouts.",
+        403,
+        "FORBIDDEN"
+      );
+    }
+  }
+
+  // 2. Validate banking reference / UTR format
+  const rawRef = (bankReference || providerReference || "").trim();
+  if (!rawRef) {
+    throw new AppError(
+      "A valid banking reference / UTR is required to confirm disbursement",
+      400,
+      "BANK_REFERENCE_REQUIRED"
+    );
+  }
+
+  if (!isValidBankingReference(rawRef)) {
+    throw new AppError(
+      `Invalid banking reference format: "${rawRef}". Must be an authoritative NEFT/RTGS UTR (16-22 chars), IMPS RRN (12 digits), or valid banking reference.`,
+      400,
+      "INVALID_BANKING_REFERENCE"
+    );
   }
 
   const session = await mongoose.startSession();
@@ -793,8 +859,19 @@ const markWithdrawalPaid = async ({
         throw new AppError("Withdrawal request not found", 404, "WITHDRAWAL_NOT_FOUND");
       }
 
+      // 3. Double-completion protection
+      if (withdrawal.status === WITHDRAWAL_STATUSES.COMPLETED) {
+        throw new AppError(
+          "Withdrawal payout has already been marked completed and settled",
+          409,
+          "WITHDRAWAL_ALREADY_COMPLETED"
+        );
+      }
+
+      // 4. State validation: can only mark completed from PROCESSING, PENDING_CONFIRMATION, or APPROVED
       if (
         withdrawal.status !== WITHDRAWAL_STATUSES.PROCESSING &&
+        withdrawal.status !== WITHDRAWAL_STATUSES.PENDING_CONFIRMATION &&
         withdrawal.status !== WITHDRAWAL_STATUSES.APPROVED
       ) {
         throw new AppError(
@@ -804,60 +881,118 @@ const markWithdrawalPaid = async ({
         );
       }
 
+      // 5. Separation of Duties: Beneficiary cannot settle their own withdrawal
+      const vendor = await Vendor.findById(withdrawal.vendorId).session(session);
+      if (effectiveActorId && vendor) {
+        if (
+          String(vendor.userId) === String(effectiveActorId) ||
+          String(withdrawal.vendorId) === String(effectiveActorId)
+        ) {
+          throw new AppError(
+            "Separation of duties violation: Beneficiary cannot settle their own withdrawal request",
+            403,
+            "SELF_DISBURSEMENT_PROHIBITED"
+          );
+        }
+      }
+
       const payout = await VendorPayout.findById(withdrawal.payoutId).session(session);
       if (!payout) {
         throw new AppError("Linked payout record not found", 404, "PAYOUT_NOT_FOUND");
       }
 
-      const ref = providerReference || payout.providerReference || `UTR-${Date.now()}`;
+      // 6. Duplicate reference check across distinct payouts
+      const duplicatePayout = await VendorPayout.findOne({
+        $or: [{ providerReference: rawRef }, { bankReference: rawRef }],
+        _id: { $ne: payout._id },
+      }).session(session);
+
+      if (duplicatePayout) {
+        throw new AppError(
+          `Duplicate banking reference: "${rawRef}" has already been used on payout ${duplicatePayout.payoutNumber}`,
+          409,
+          "DUPLICATE_PROVIDER_REFERENCE"
+        );
+      }
+
+      const settlementDate = bankTransferDate ? new Date(bankTransferDate) : new Date();
       const disbursementJournalId = `JRN-PAY-DISB-${payout.payoutNumber || payout._id}`;
 
-      // 1. Post disbursement double-entry journal: DEBIT 2030 (Reserved), CREDIT 1020 (Clearing)
+      // 7. Post disbursement double-entry journal: DEBIT 2030 (Reserved), CREDIT 1020 (Clearing)
       await financialLedgerService.postPayoutDisbursementJournal(payout, {
         session,
-        actorId,
+        actorId: effectiveActorId,
       });
 
-      // 2. Update VendorPayout to PAID
+      // 8. Update VendorPayout to PAID with comprehensive audit and verification metadata
       await VendorPayout.findByIdAndUpdate(
         payout._id,
         {
           status: VENDOR_PAYOUT_STATUSES.PAID,
-          paidAt: new Date(),
-          providerReference: ref,
+          provider: PAYMENT_GATEWAYS.MANUAL_BANK_TRANSFER,
+          paidAt: settlementDate,
+          providerReference: rawRef,
+          bankReference: rawRef,
+          providerPayoutId: rawRef,
+          transferProofRef: transferProofRef || null,
+          bankTransferDate: settlementDate,
+          settledBy: effectiveActorId || null,
+          verifiedAt: new Date(),
+          lastVerifiedStatus: "paid",
+          verificationSource: "superadmin_manual_settlement",
           failureReason: null,
-        },
-        { session }
-      );
-
-      // 3. Update WithdrawalRequest to COMPLETED
-      result = await withdrawalRequestRepository.updateById(
-        withdrawal._id,
-        {
-          status: WITHDRAWAL_STATUSES.COMPLETED,
-          completedAt: new Date(),
-          disbursementJournalId,
           metadata: {
-            providerReference: ref,
+            ...Object.fromEntries(payout.metadata || new Map()),
+            bankReference: rawRef,
+            transferProofRef: transferProofRef || null,
+            bankTransferDate: settlementDate.toISOString(),
+            confirmedByTreasury: Boolean(confirmedByTreasury),
+            confirmationNote: confirmationNote || null,
+            settledBy: String(effectiveActorId || ""),
           },
         },
         { session }
       );
 
-      // 4. Audit Log
+      // 9. Update WithdrawalRequest to COMPLETED
+      result = await withdrawalRequestRepository.updateById(
+        withdrawal._id,
+        {
+          status: WITHDRAWAL_STATUSES.COMPLETED,
+          completedAt: settlementDate,
+          disbursementJournalId,
+          metadata: {
+            ...withdrawal.metadata,
+            providerReference: rawRef,
+            bankReference: rawRef,
+            transferProofRef: transferProofRef || null,
+            bankTransferDate: settlementDate.toISOString(),
+            settledBy: String(effectiveActorId || ""),
+            settlementMethod: PAYMENT_GATEWAYS.MANUAL_BANK_TRANSFER,
+          },
+        },
+        { session }
+      );
+
+      // 10. Audit Log
       await AuditLog.create(
         [
           {
-            actorId: actorId || withdrawal.vendorId,
+            actorId: effectiveActorId || withdrawal.vendorId,
             targetId: withdrawal._id,
             action: "WITHDRAWAL_COMPLETED",
             entityType: "withdrawal_request",
             beforeState: { status: withdrawal.status },
             afterState: {
               status: WITHDRAWAL_STATUSES.COMPLETED,
-              providerReference: ref,
+              providerReference: rawRef,
+              bankReference: rawRef,
+              transferProofRef: transferProofRef || null,
+              bankTransferDate: settlementDate.toISOString(),
+              settledBy: String(effectiveActorId || ""),
               disbursementJournalId,
             },
+            notes: confirmationNote || "Manual banking settlement verified and recorded by superadmin",
             ipAddress: ipAddress || null,
             userAgent: userAgent || null,
           },
@@ -866,7 +1001,7 @@ const markWithdrawalPaid = async ({
       ).catch(() => {});
     });
 
-    // Notify vendor
+    // 11. Notify vendor
     sendWithdrawalNotification({
       vendorId: result.vendorId,
       withdrawalNumber: result.withdrawalNumber,
@@ -877,6 +1012,141 @@ const markWithdrawalPaid = async ({
       bankName: result.bankSnapshot.bankName,
     }).catch(() => {});
 
+    return result;
+  } finally {
+    await session.endSession();
+  }
+};
+
+/**
+ * Transitions an approved or processing withdrawal to PENDING_CONFIRMATION
+ */
+const markWithdrawalPendingConfirmation = async ({
+  withdrawalId,
+  actorId = null,
+  ipAddress = null,
+  userAgent = null,
+}) => {
+  if (!mongoose.isValidObjectId(withdrawalId)) {
+    throw new AppError("Invalid withdrawal ID", 400, "INVALID_WITHDRAWAL_ID");
+  }
+
+  const withdrawal = await withdrawalRequestRepository.findById(withdrawalId);
+  if (!withdrawal) {
+    throw new AppError("Withdrawal request not found", 404, "WITHDRAWAL_NOT_FOUND");
+  }
+
+  if (
+    withdrawal.status !== WITHDRAWAL_STATUSES.PROCESSING &&
+    withdrawal.status !== WITHDRAWAL_STATUSES.APPROVED
+  ) {
+    throw new AppError(
+      `Cannot transition to pending_confirmation from status: ${withdrawal.status}`,
+      409,
+      "INVALID_WITHDRAWAL_STATUS"
+    );
+  }
+
+  const session = await mongoose.startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => {
+      if (withdrawal.payoutId) {
+        await VendorPayout.findByIdAndUpdate(
+          withdrawal.payoutId,
+          { status: VENDOR_PAYOUT_STATUSES.PENDING_CONFIRMATION },
+          { session }
+        );
+      }
+
+      result = await withdrawalRequestRepository.updateById(
+        withdrawal._id,
+        { status: WITHDRAWAL_STATUSES.PENDING_CONFIRMATION },
+        { session }
+      );
+
+      await AuditLog.create(
+        [
+          {
+            actorId: actorId || withdrawal.vendorId,
+            targetId: withdrawal._id,
+            action: "WITHDRAWAL_PENDING_CONFIRMATION",
+            entityType: "withdrawal_request",
+            beforeState: { status: withdrawal.status },
+            afterState: { status: WITHDRAWAL_STATUSES.PENDING_CONFIRMATION },
+            ipAddress,
+            userAgent,
+          },
+        ],
+        { session }
+      ).catch(() => {});
+    });
+    return result;
+  } finally {
+    await session.endSession();
+  }
+};
+
+/**
+ * Flags a withdrawal as RECONCILIATION_REQUIRED, preventing further automatic payout actions
+ */
+const markWithdrawalReconciliationRequired = async ({
+  withdrawalId,
+  reason,
+  actorId = null,
+  ipAddress = null,
+  userAgent = null,
+}) => {
+  if (!mongoose.isValidObjectId(withdrawalId)) {
+    throw new AppError("Invalid withdrawal ID", 400, "INVALID_WITHDRAWAL_ID");
+  }
+
+  const withdrawal = await withdrawalRequestRepository.findById(withdrawalId);
+  if (!withdrawal) {
+    throw new AppError("Withdrawal request not found", 404, "WITHDRAWAL_NOT_FOUND");
+  }
+
+  const session = await mongoose.startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => {
+      if (withdrawal.payoutId) {
+        await VendorPayout.findByIdAndUpdate(
+          withdrawal.payoutId,
+          {
+            status: VENDOR_PAYOUT_STATUSES.RECONCILIATION_REQUIRED,
+            failureReason: reason || "Reconciliation required pending banking audit",
+          },
+          { session }
+        );
+      }
+
+      result = await withdrawalRequestRepository.updateById(
+        withdrawal._id,
+        {
+          status: WITHDRAWAL_STATUSES.RECONCILIATION_REQUIRED,
+          failureReason: reason || "Reconciliation required pending banking audit",
+        },
+        { session }
+      );
+
+      await AuditLog.create(
+        [
+          {
+            actorId: actorId || withdrawal.vendorId,
+            targetId: withdrawal._id,
+            action: "WITHDRAWAL_RECONCILIATION_REQUIRED",
+            entityType: "withdrawal_request",
+            beforeState: { status: withdrawal.status },
+            afterState: { status: WITHDRAWAL_STATUSES.RECONCILIATION_REQUIRED },
+            reason,
+            ipAddress,
+            userAgent,
+          },
+        ],
+        { session }
+      ).catch(() => {});
+    });
     return result;
   } finally {
     await session.endSession();
@@ -1067,5 +1337,7 @@ module.exports = {
   processWithdrawalPayout,
   markWithdrawalPaid,
   markWithdrawalFailed,
+  markWithdrawalPendingConfirmation,
+  markWithdrawalReconciliationRequired,
   generateWithdrawalNumber,
 };

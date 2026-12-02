@@ -28,7 +28,7 @@ describe("Hero Showcase & Side Banners Image-Only Redesign Contract Tests", () =
 
     // Verify clean image rendering
     assert.ok(
-      mainHeroBlock.includes("<img"),
+      mainHeroBlock.includes("<img") || mainHeroBlock.includes("<SafeImage"),
       "Main hero banner must render the banner image"
     );
     assert.ok(

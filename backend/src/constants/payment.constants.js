@@ -2,6 +2,15 @@ const PAYMENT_GATEWAYS = Object.freeze({
   RAZORPAY: "razorpay",
   PAYPAL: "paypal",
   INTERNAL: "internal",
+  MANUAL_BANK_TRANSFER: "manual_bank_transfer",
+  RAZORPAYX: "razorpayx",
+});
+
+const PAYOUT_PROVIDERS = Object.freeze({
+  RAZORPAYX: "razorpayx",
+  MANUAL_BANK_TRANSFER: "manual_bank_transfer",
+  RAZORPAY: "razorpay",
+  SANDBOX: "sandbox",
 });
 
 const PAYMENT_STATUSES = Object.freeze({
@@ -79,6 +88,7 @@ const canTransitionPaymentStatus = (
 
 module.exports = {
   PAYMENT_GATEWAYS,
+  PAYOUT_PROVIDERS,
   PAYMENT_STATUSES,
   PAYMENT_METHODS,
   PAYMENT_STATUS_TRANSITIONS,

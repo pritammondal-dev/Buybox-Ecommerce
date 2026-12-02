@@ -85,6 +85,9 @@ describe("Buybox Final Authentication Architecture & Security Boundary Test Suit
     superadminCookie = saLogin.headers["set-cookie"];
 
     // Create Admin user & employee
+    await Employee.deleteMany({
+      employeeNumber: { $in: ["EMP-ADM-TEST1", "EMP-EDT-TEST1", "EMP-SUS-TEST1"] },
+    });
     const adminPass = await hashPassword("AdminSecret123!");
     adminUser = await User.findOneAndUpdate(
       { email: "test.admin@buybox.internal" },

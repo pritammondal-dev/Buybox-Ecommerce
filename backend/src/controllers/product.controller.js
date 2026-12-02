@@ -485,6 +485,15 @@ const uploadProductImage = asyncHandler(async (req, res) => {
     throw new AppError("Invalid file extension. Allowed formats: JPG, JPEG, PNG, WEBP, GIF, AVIF", 400, "INVALID_FILE_EXTENSION");
   }
 
+  const { validateImageMagicBytes } = require("../utils/zip-extractor.util");
+  if (!validateImageMagicBytes(buffer, ext)) {
+    throw new AppError(
+      "File content does not match the image format signature",
+      400,
+      "INVALID_IMAGE_SIGNATURE"
+    );
+  }
+
   const storageService = require("../services/storage");
   const safeFilename = `product_${Date.now()}_${crypto.randomBytes(4).toString("hex")}${ext}`;
 

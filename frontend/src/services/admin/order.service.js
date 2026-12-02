@@ -61,8 +61,21 @@ export const adminOrderService = {
   },
 
   async getPackingSlip(id, params = {}) {
-    const response = await apiClient.get(`/orders/${encodeURIComponent(id)}/packing-slip`, { params });
-    return response.data?.data || response.data;
+    try {
+      const response = await apiClient.get(`/orders/admin/${encodeURIComponent(id)}/packing-slip`, {
+        params,
+        authContext: "admin",
+        headers: { "X-Auth-Context": "admin" },
+      });
+      return response.data?.data || response.data || response;
+    } catch {
+      const response = await apiClient.get(`/orders/${encodeURIComponent(id)}/packing-slip`, {
+        params,
+        authContext: "admin",
+        headers: { "X-Auth-Context": "admin" },
+      });
+      return response.data?.data || response.data || response;
+    }
   },
 
   async exportOrders(params = {}, format = "csv") {

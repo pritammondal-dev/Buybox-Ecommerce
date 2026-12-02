@@ -1,18 +1,32 @@
 const ElasticEmailProvider = require("../integrations/email/elastic-email.provider");
 const SmtpProvider = require("../integrations/email/smtp.provider");
+const DevCaptureEmailProvider = require("../integrations/email/dev-capture.provider");
 const templates = require("./email-templates.service");
 const env = require("../config/env");
+const logger = require("../config/logger");
+
+const DEV_FALLBACK_ELIGIBLE_ERROR_CODES = new Set([
+  "CREDENTIALS_MISSING",
+  "ACCESS_DENIED",
+  "AUTHENTICATION_FAILED",
+]);
 
 class EmailService {
   constructor(provider = null) {
+    this.isCustomProvider = Boolean(provider);
     if (provider) {
       this.provider = provider;
     } else {
-      const providerType = (env.EMAIL_PROVIDER || process.env.EMAIL_PROVIDER || "elastic_email")
+      const providerType = (process.env.EMAIL_PROVIDER || env.EMAIL_PROVIDER || "elastic_email")
+        .toLowerCase()
+        .trim();
+      const nodeEnv = String(process.env.NODE_ENV || env.NODE_ENV || "development")
         .toLowerCase()
         .trim();
 
-      if (providerType === "smtp") {
+      if (providerType === "dev_capture" && (nodeEnv === "development" || nodeEnv === "test")) {
+        this.provider = new DevCaptureEmailProvider();
+      } else if (providerType === "smtp") {
         this.provider = new SmtpProvider();
       } else {
         this.provider = new ElasticEmailProvider();
@@ -33,7 +47,7 @@ class EmailService {
       throw new Error("Email content is required");
     }
 
-    return this.provider.send({
+    const result = await this.provider.send({
       to,
       subject,
       html,
@@ -43,6 +57,49 @@ class EmailService {
       metadata,
       runtimeCredentials,
     });
+
+    const nodeEnv = String(process.env.NODE_ENV || env.NODE_ENV || "development")
+      .toLowerCase()
+      .trim();
+
+    const isDevFallbackAllowed =
+      !this.isCustomProvider &&
+      nodeEnv === "development" &&
+      !runtimeCredentials?.simulateFailure &&
+      process.env.EMAIL_DISABLE_DEV_FALLBACK !== "true";
+
+    if (isDevFallbackAllowed && result && result.success === false) {
+      const isNotConfigured = result.status === "not_configured";
+      const isSandboxAccountRestricted =
+        DEV_FALLBACK_ELIGIBLE_ERROR_CODES.has(result.errorCode) ||
+        (result.errorCode === "MALFORMED_REQUEST" &&
+          String(result.error || "").toLowerCase().includes("under review"));
+
+      if (isNotConfigured || isSandboxAccountRestricted) {
+        logger.warn(
+          "Development email provider unavailable; falling back to isolated DevCaptureEmailProvider",
+          {
+            emailType,
+            status: result.status,
+            errorCode: result.errorCode || null,
+          }
+        );
+
+        const devCaptureProvider = new DevCaptureEmailProvider();
+        return devCaptureProvider.send({
+          to,
+          subject,
+          html,
+          text,
+          replyTo,
+          emailType,
+          metadata,
+          runtimeCredentials,
+        });
+      }
+    }
+
+    return result;
   }
 
   // 1. Email Verification OTP

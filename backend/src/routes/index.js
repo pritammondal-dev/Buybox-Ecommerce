@@ -190,6 +190,8 @@ router.use("/admin/settings/authentication", require("./admin-authentication-pol
 router.use("/admin/search", require("./admin-search.routes"));
 router.use("/admin/attributes", attributeRoutes);
 router.use("/admin/inventory", inventoryRoutes);
+router.use("/admin/refunds", require("./admin-refund.routes"));
+router.use("/finance/refunds", require("./admin-refund.routes"));
 router.use("/admin/payments", paymentRoutes);
 router.use("/admin/payment-methods", paymentMethodRoutes);
 router.use("/admin/products", productRoutes);

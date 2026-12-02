@@ -3,6 +3,7 @@ const adminCustomerController = require("../controllers/admin-customer.controlle
 const authenticate = require("../middlewares/authentication.middleware");
 const {
   requirePermissions,
+  requireSuperAdmin,
 } = require("../middlewares/authorization.middleware");
 const validateObjectId = require("../middlewares/validate-object-id.middleware");
 const validate = require("../middlewares/validate.middleware");
@@ -78,6 +79,14 @@ router.post(
   validateObjectId("id"),
   validate(resetPasswordSchema),
   adminCustomerController.resetCustomerPassword
+);
+
+router.delete(
+  "/:id/permanent",
+  requireSuperAdmin,
+  validateObjectId("id"),
+  validate(deleteAccountSchema),
+  adminCustomerController.permanentDeleteCustomer
 );
 
 router.delete(

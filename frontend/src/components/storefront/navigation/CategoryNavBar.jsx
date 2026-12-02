@@ -3,6 +3,8 @@
 import React, { useRef, useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { SafeImage } from "../common/SafeImage.jsx";
+import { DEFAULT_PRODUCT_IMAGE } from "../../../utils/product-image.util.js";
 import {
   Menu,
   ChevronRight,
@@ -171,9 +173,9 @@ export function CategoryNavBar({ categories = [], onOpenDrawer, className }) {
                     )}
                   >
                     {cat.image ? (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
+                      <SafeImage
                         src={cat.image}
+                        fallbackSrc={DEFAULT_PRODUCT_IMAGE}
                         alt={cat.name}
                         className="size-full object-cover"
                         loading="lazy"

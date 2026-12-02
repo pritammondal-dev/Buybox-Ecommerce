@@ -41,6 +41,11 @@ import { adminCustomerService } from "@/services/admin/customer.service.js";
 import { useAdminAuthStore } from "@/stores/admin-auth.store.js";
 
 export default function CustomerDetailPage() {
+  const currentUser = useAdminAuthStore((state) => state.user);
+  const isSuperAdmin =
+    ["super_admin", "SUPER_ADMIN", "superadmin"].includes(currentUser?.role) ||
+    currentUser?.roles?.includes("super_admin");
+
   const hasPermission = useAdminAuthStore((state) => state.hasPermission);
   const canEdit = hasPermission("customers.edit");
   const canSuspend = hasPermission("customers.suspend");
@@ -75,6 +80,7 @@ export default function CustomerDetailPage() {
   const [statusConfirmOpen, setStatusConfirmOpen] = useState(false);
   const [showResetPasswordModal, setShowResetPasswordModal] = useState(false);
   const [showDeactivateModal, setShowDeactivateModal] = useState(false);
+  const [showPermanentDeleteModal, setShowPermanentDeleteModal] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [modalError, setModalError] = useState(null);
 
@@ -203,6 +209,27 @@ export default function CustomerDetailPage() {
       setShowDeactivateModal(false);
     } catch (err) {
       const msg = err?.response?.data?.message || err?.message || "Failed to deactivate customer account";
+      setModalError(msg);
+      toast.error(msg);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleConfirmPermanentDelete = async ({ reason }) => {
+    if (!customer) return;
+    setActionLoading(true);
+    setModalError(null);
+    try {
+      await adminCustomerService.permanentDelete(customer._id || customer.id, reason);
+      toast.success("Customer account permanently deleted. Personal records purged and financial records anonymized.");
+      setActionSuccess("Customer account permanently deleted successfully");
+      setShowPermanentDeleteModal(false);
+      setTimeout(() => {
+        router.push("/administrator/customers");
+      }, 1500);
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || "Failed to permanently delete customer account";
       setModalError(msg);
       toast.error(msg);
     } finally {
@@ -489,21 +516,50 @@ export default function CustomerDetailPage() {
                 <span>Deactivate Account</span>
               </button>
             )}
+
+            {isSuperAdmin && customer.deletedAt && (
+              <button
+                onClick={() => {
+                  setModalError(null);
+                  setShowPermanentDeleteModal(true);
+                }}
+                disabled={actionLoading}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 border border-rose-700 rounded-xl transition-colors shadow-xs"
+              >
+                <Trash2 className="size-3.5" />
+                <span>Permanently Delete</span>
+              </button>
+            )}
           </div>
         </div>
 
         {/* Soft-Deactivation Info Banner */}
         {customer.deletedAt && (
-          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-slate-700 text-xs flex items-start gap-3">
-            <Shield className="size-5 text-slate-400 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold block text-slate-900">
-                Account Soft-Deactivated
-              </span>
-              <p className="text-slate-600 mt-0.5 leading-relaxed">
-                This customer account was deactivated on {new Date(customer.deletedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}. Account authentication and active cart sessions have been revoked. Historical orders, payments, refunds, and addresses are preserved in the system for auditing and regulatory compliance.
-              </p>
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-slate-700 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <Shield className="size-5 text-slate-400 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold block text-slate-900">
+                  Account Soft-Deactivated
+                </span>
+                <p className="text-slate-600 mt-0.5 leading-relaxed">
+                  This customer account was deactivated on {new Date(customer.deletedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}. Account authentication and active cart sessions have been revoked. Historical orders, payments, refunds, and addresses are preserved in the system for auditing and regulatory compliance.
+                </p>
+              </div>
             </div>
+            {isSuperAdmin && (
+              <button
+                onClick={() => {
+                  setModalError(null);
+                  setShowPermanentDeleteModal(true);
+                }}
+                disabled={actionLoading}
+                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition-colors"
+              >
+                <Trash2 className="size-3.5" />
+                <span>Permanently Delete</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -1271,6 +1327,26 @@ export default function CustomerDetailPage() {
         title="Soft-Deactivate Customer Account"
         description="Soft-deactivation will immediately block account login, invalidate all active tokens and sessions, and purge active shopping carts. In accordance with legal, financial, and tax compliance policies, all past orders, payments, refunds, and addresses are retained in the database."
         confirmLabel="Confirm Account Deactivation"
+      />
+
+      {/* Super Admin Permanent Deletion Modal */}
+      <ReasonConfirmModal
+        isOpen={showPermanentDeleteModal}
+        onClose={() => {
+          setShowPermanentDeleteModal(false);
+          setModalError(null);
+        }}
+        onConfirm={handleConfirmPermanentDelete}
+        isLoading={actionLoading}
+        errorMessage={modalError}
+        targetIdentity={`${customer?.firstName || ""} ${customer?.lastName || ""} (${customer?.email || ""})`.trim()}
+        actionType="deactivate"
+        isDestructive={true}
+        requireAcknowledgment={true}
+        acknowledgmentText="I acknowledge that this action is IRREVERSIBLE. All personal identifiers, addresses, wishlists, and sessions will be permanently purged, and historical order records will be permanently anonymized for statutory tax and financial compliance."
+        title="Permanently Delete Customer Account"
+        description="WARNING: This is an irreversible Super Admin operation. The customer account and all personal data across all systems will be physically erased. Pursuant to legal retention mandates, completed financial transactions and orders will be preserved in an anonymized state."
+        confirmLabel="Irreversibly Delete Customer Account"
       />
     </div>
   );

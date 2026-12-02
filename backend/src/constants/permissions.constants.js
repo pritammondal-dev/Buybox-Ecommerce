@@ -223,6 +223,7 @@ const SECTION5_PERMISSIONS = {
   STAFF_CREATE: "staff.create",
   STAFF_EDIT: "staff.edit",
   STAFF_SUSPEND: "staff.suspend",
+  STAFF_DEACTIVATE: "staff.deactivate",
 
   PERMISSIONS_VIEW_SEC5: "permissions.view",
   PERMISSIONS_MANAGE_SEC5: "permissions.manage",

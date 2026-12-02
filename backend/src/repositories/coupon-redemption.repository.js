@@ -71,6 +71,21 @@ const countByCouponAndCustomer = async (
   }).session(options.session || null);
 };
 
+const findActiveSlotsByCouponAndCustomer = async (
+  couponId,
+  customerId,
+  options = {}
+) => {
+  const redemptions = await CouponRedemption.find({
+    couponId,
+    customerId,
+  })
+    .select("redemptionSlot")
+    .session(options.session || null);
+
+  return redemptions.map((r) => r.redemptionSlot || 1);
+};
+
 const deleteByOrderId = async (orderId, options = {}) => {
   return CouponRedemption.findOneAndDelete({
     orderId,
@@ -85,5 +100,6 @@ module.exports = {
   findByCustomerId,
   incrementRedemptionCount,
   countByCouponAndCustomer,
+  findActiveSlotsByCouponAndCustomer,
   deleteByOrderId,
 };

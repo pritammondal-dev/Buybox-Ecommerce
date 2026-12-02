@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { calculateDiscountPercentage, parsePrice } from "../../../utils/formatCurrency.js";
 import { cn } from "../../../utils/cn.js";
+import { DEFAULT_PRODUCT_IMAGE, resolveSafeImageUrl } from "../../../utils/product-image.util.js";
 
 export function ProductGallery({
   product,
@@ -43,14 +44,22 @@ export function ProductGallery({
 
     const baseImages = rawImages.map((img) => {
       if (typeof img === "string") {
-        return { url: img, altText: product?.name || "Product image" };
+        return { url: resolveSafeImageUrl(img), altText: product?.name || "Product image" };
       }
       return {
-        url: img?.url || "",
+        url: img?.url ? resolveSafeImageUrl(img.url) : "",
         altText: img?.altText || product?.name || "Product image",
         isPrimary: img?.isPrimary || false,
       };
     }).filter((img) => Boolean(img.url));
+
+    if (baseImages.length === 0) {
+      baseImages.push({
+        url: DEFAULT_PRODUCT_IMAGE,
+        altText: product?.name || "Buybox Product Preview",
+        isPrimary: true,
+      });
+    }
 
     if (variantImageUrl) {
       const existingIdx = baseImages.findIndex((img) => img.url === variantImageUrl);

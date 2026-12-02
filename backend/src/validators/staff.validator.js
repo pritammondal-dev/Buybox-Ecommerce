@@ -11,6 +11,7 @@ const createStaffSchema = z
     jobRoleId: z.string().optional().nullable(),
     jobTitle: z.string().trim().max(100).optional().nullable(),
     department: z.string().trim().max(100).optional().nullable(),
+    managerId: z.string().optional().nullable(),
   })
   .strict();
 
@@ -23,7 +24,33 @@ const updateStaffSchema = z
     jobRoleId: z.string().optional().nullable(),
     jobTitle: z.string().trim().max(100).nullable().optional(),
     department: z.string().trim().max(100).nullable().optional(),
-    status: z.enum(["active", "suspended"]).optional(),
+    managerId: z.string().optional().nullable(),
+    hiredAt: z.string().optional().nullable(),
+    status: z.enum(["active", "suspended", "terminated", "deactivated"]).optional(),
+  })
+  .strict();
+
+const deactivateStaffSchema = z
+  .object({
+    reason: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+const assignStaffTaskSchema = z
+  .object({
+    title: z.string().trim().min(2, "Task title must be at least 2 characters").max(200),
+    description: z.string().trim().max(2000).optional().default(""),
+    priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional().default("MEDIUM"),
+    status: z.enum(["TODO", "IN_PROGRESS", "BLOCKED", "REVIEW", "COMPLETED", "CANCELLED"]).optional().default("TODO"),
+    dueDate: z.string().optional().nullable(),
+  })
+  .strict();
+
+const updateStaffTaskStatusSchema = z
+  .object({
+    status: z.enum(["TODO", "IN_PROGRESS", "BLOCKED", "REVIEW", "COMPLETED", "CANCELLED"]).optional(),
+    priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
+    note: z.string().trim().max(1000).optional(),
   })
   .strict();
 
@@ -37,13 +64,16 @@ const listStaffQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   role: z.enum(["super_admin", "admin", "editor"]).optional(),
-  status: z.enum(["active", "suspended"]).optional(),
+  status: z.enum(["active", "suspended", "terminated", "deactivated"]).optional(),
   search: z.string().trim().max(100).optional(),
 });
 
 module.exports = {
   createStaffSchema,
   updateStaffSchema,
+  deactivateStaffSchema,
+  assignStaffTaskSchema,
+  updateStaffTaskStatusSchema,
   resetPasswordSchema,
   listStaffQuerySchema,
 };

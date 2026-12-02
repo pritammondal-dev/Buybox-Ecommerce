@@ -41,10 +41,15 @@ export default function PackingSlipModal({
       if (typeof fetcher === "function") {
         res = await fetcher({ orderId, shipmentId, warehouseId });
       } else if (shipmentId) {
-        res = await apiClient.get(`/shipments/${shipmentId}/packing-slip`);
+        res = await apiClient.get(`/shipments/${shipmentId}/packing-slip`, {
+          authContext: "admin",
+          headers: { "X-Auth-Context": "admin" },
+        });
       } else if (orderId) {
         res = await apiClient.get(`/orders/${orderId}/packing-slip`, {
           params: warehouseId ? { warehouseId } : {},
+          authContext: "admin",
+          headers: { "X-Auth-Context": "admin" },
         });
       } else {
         throw new Error("No order or shipment reference provided for packing slip");

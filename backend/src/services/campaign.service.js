@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 
 const campaignRepository = require("../repositories/campaign.repository");
 const AppError = require("../errors/AppError");
+const { createSafeSearchRegex } = require("../utils/regex.util");
 
 const CAMPAIGN_STATUSES = Object.freeze([
   "draft",
@@ -70,12 +71,14 @@ const getCampaigns = async (query = {}) => {
 
   // 1. Text Search across name, slug, description
   if (query.search && typeof query.search === "string" && query.search.trim()) {
-    const searchRegex = new RegExp(query.search.trim(), "i");
-    queryFilter.$or = [
-      { name: searchRegex },
-      { slug: searchRegex },
-      { description: searchRegex },
-    ];
+    const searchRegex = createSafeSearchRegex(query.search);
+    if (searchRegex) {
+      queryFilter.$or = [
+        { name: searchRegex },
+        { slug: searchRegex },
+        { description: searchRegex },
+      ];
+    }
   }
 
   // 2. Status filter

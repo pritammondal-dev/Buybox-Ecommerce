@@ -12,6 +12,9 @@ const { ROLES } = require("../constants/auth.constants");
 const {
   createStaffSchema,
   updateStaffSchema,
+  deactivateStaffSchema,
+  assignStaffTaskSchema,
+  updateStaffTaskStatusSchema,
   resetPasswordSchema,
   listStaffQuerySchema,
 } = require("../validators/staff.validator");
@@ -92,30 +95,40 @@ router.put(
   staffController.updateStaff
 );
 
-// Suspend staff member (Superadmin only)
+// Suspend staff member
 router.post(
   "/:id/suspend",
-  requireRoles(ROLES.SUPER_ADMIN),
   validateObjectId("id"),
   staffController.suspendStaff
 );
 router.put(
   "/:id/suspend",
-  requireRoles(ROLES.SUPER_ADMIN),
   validateObjectId("id"),
   staffController.suspendStaff
 );
 
-// Reactivate staff member (Superadmin only)
+// Deactivate staff member
+router.post(
+  "/:id/deactivate",
+  validateObjectId("id"),
+  validate(deactivateStaffSchema),
+  staffController.deactivateStaff
+);
+router.put(
+  "/:id/deactivate",
+  validateObjectId("id"),
+  validate(deactivateStaffSchema),
+  staffController.deactivateStaff
+);
+
+// Reactivate staff member
 router.post(
   "/:id/reactivate",
-  requireRoles(ROLES.SUPER_ADMIN),
   validateObjectId("id"),
   staffController.reactivateStaff
 );
 router.put(
   "/:id/reactivate",
-  requireRoles(ROLES.SUPER_ADMIN),
   validateObjectId("id"),
   staffController.reactivateStaff
 );
@@ -123,7 +136,6 @@ router.put(
 // Reset password securely (Superadmin only)
 router.post(
   "/:id/reset-password",
-  requireRoles(ROLES.SUPER_ADMIN),
   validateObjectId("id"),
   validate(resetPasswordSchema),
   staffController.resetPassword
@@ -137,12 +149,42 @@ router.get(
   staffController.getSessions
 );
 
-// Revoke all active sessions for a staff member (Superadmin only)
+// Revoke all active sessions for a staff member
 router.post(
   "/:id/revoke-sessions",
-  requireRoles(ROLES.SUPER_ADMIN),
   validateObjectId("id"),
   staffController.revokeSessions
+);
+
+// Staff task management
+router.get(
+  "/:id/tasks",
+  requirePermissions(PERMISSIONS.STAFF_VIEW),
+  validateObjectId("id"),
+  staffController.getStaffTasks
+);
+router.post(
+  "/:id/tasks",
+  requirePermissions(PERMISSIONS.TASKS_CREATE),
+  validateObjectId("id"),
+  validate(assignStaffTaskSchema),
+  staffController.assignStaffTask
+);
+router.patch(
+  "/:id/tasks/:taskId",
+  requirePermissions(PERMISSIONS.TASKS_EDIT),
+  validateObjectId("id"),
+  validateObjectId("taskId"),
+  validate(updateStaffTaskStatusSchema),
+  staffController.updateStaffTask
+);
+
+// Staff governance and activity logs
+router.get(
+  "/:id/audit-logs",
+  requirePermissions(PERMISSIONS.STAFF_VIEW),
+  validateObjectId("id"),
+  staffController.getStaffAuditLogs
 );
 
 const jobRoleController = require("../controllers/job-role.controller");

@@ -24,6 +24,13 @@ const couponRedemptionSchema = new mongoose.Schema(
       index: true,
     },
 
+    redemptionSlot: {
+      type: Number,
+      required: true,
+      min: 1,
+      default: 1,
+    },
+
     redemptionCount: {
       type: Number,
       required: true,
@@ -43,9 +50,12 @@ const couponRedemptionSchema = new mongoose.Schema(
   }
 );
 
-// Index for fast lookup of customer redemptions per coupon.
-// Per-customer limit is enforced atomically by the service.
-couponRedemptionSchema.index({ couponId: 1, customerId: 1 });
+// Compound unique index ensuring at most 1 redemption per customer per slot.
+// Supports arbitrary perCustomerLimit (1, 2, ..., N) with atomic database concurrency enforcement.
+couponRedemptionSchema.index(
+  { couponId: 1, customerId: 1, redemptionSlot: 1 },
+  { unique: true }
+);
 
 const CouponRedemption = mongoose.model(
   "CouponRedemption",

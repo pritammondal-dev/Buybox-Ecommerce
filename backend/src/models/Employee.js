@@ -31,9 +31,19 @@ const employeeSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["active", "suspended", "terminated"],
+      enum: ["active", "suspended", "terminated", "deactivated"],
       default: "active",
       index: true,
+    },
+    managerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+      index: true,
+    },
+    hiredAt: {
+      type: Date,
+      default: Date.now,
     },
     invitedBy: {
       type: mongoose.Schema.Types.ObjectId,

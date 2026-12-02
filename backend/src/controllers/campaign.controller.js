@@ -209,7 +209,11 @@ const getCampaignBySlug = async (req, res, next) => {
       .lean();
 
     if (!campaign) {
-      return res.status(404).json({ success: false, message: "Campaign not found" });
+      return res.status(404).json({
+        success: false,
+        code: "CAMPAIGN_NOT_FOUND",
+        message: "Campaign not found",
+      });
     }
 
     // Public storefront visibility check:
@@ -233,8 +237,23 @@ const getCampaignBySlug = async (req, res, next) => {
     );
 
     if (!isPubliclyActive && (!isPreview || !isAuthorizedStaff)) {
+      const isExpiredPublishedCampaign =
+        campaign.status === "expired" ||
+        (campaign.status === "active" &&
+          campaign.isActive === true &&
+          new Date(campaign.endsAt) < now);
+
+      if (isExpiredPublishedCampaign) {
+        return res.status(404).json({
+          success: false,
+          code: "CAMPAIGN_EXPIRED",
+          message: "This campaign has ended",
+        });
+      }
+
       return res.status(404).json({
         success: false,
+        code: "CAMPAIGN_NOT_AVAILABLE",
         message: "Campaign not found or not currently active",
       });
     }

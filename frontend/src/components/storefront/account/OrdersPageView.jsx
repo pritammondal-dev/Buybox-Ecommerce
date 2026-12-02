@@ -13,6 +13,9 @@ import {
   Star,
   FileText,
   RotateCcw,
+  Truck,
+  Store,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 import { orderService } from "../../../services/order.service.js";
@@ -22,6 +25,7 @@ import { AccountNav } from "./AccountNav.jsx";
 import { OrderStatusBadge } from "./OrderStatusBadge.jsx";
 import { Skeleton } from "../../ui/Skeleton.jsx";
 import { WriteReviewModal } from "../review/WriteReviewModal.jsx";
+import { CancelOrderModal } from "../orders/CancelOrderModal.jsx";
 
 const STATUS_FILTERS = [
   { label: "All Orders", key: "all" },
@@ -40,9 +44,9 @@ export function OrdersPageView() {
   const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState("all");
 
-  const [cancellingOrderId, setCancellingOrderId] = useState(null);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [selectedOrderToCancel, setSelectedOrderToCancel] = useState(null);
+  const [cancelTargetVendorId, setCancelTargetVendorId] = useState(null);
 
   // Review Modal State
   const [reviewTarget, setReviewTarget] = useState(null);
@@ -84,34 +88,16 @@ export function OrdersPageView() {
     };
   }, [isAuthenticated, refreshTrigger]);
 
-  const handleOpenCancelModal = (order) => {
+  const handleOpenCancelModal = (order, targetVendorId = null) => {
     setSelectedOrderToCancel(order);
+    setCancelTargetVendorId(targetVendorId ? String(targetVendorId) : null);
     setShowCancelModal(true);
   };
 
-  const handleConfirmCancel = async () => {
-    if (!selectedOrderToCancel) return;
-    const orderId = selectedOrderToCancel._id || selectedOrderToCancel.id;
-    setCancellingOrderId(orderId);
-
-    try {
-      await orderService.cancelOrder(orderId);
-      toast.success("Order cancelled successfully", {
-        description: `Order ${selectedOrderToCancel.orderNumber || ""} has been cancelled.`,
-      });
-      // Update locally
-      setOrders((prev) =>
-        prev.map((o) =>
-          (o._id || o.id) === orderId ? { ...o, status: "cancelled" } : o
-        )
-      );
-      setShowCancelModal(false);
-      setSelectedOrderToCancel(null);
-    } catch (err) {
-      toast.error(err?.message || "Failed to cancel order.");
-    } finally {
-      setCancellingOrderId(null);
-    }
+  const handleCloseCancelModal = () => {
+    setShowCancelModal(false);
+    setSelectedOrderToCancel(null);
+    setCancelTargetVendorId(null);
   };
 
   const filteredOrders = orders.filter((order) => {
@@ -248,20 +234,33 @@ export function OrdersPageView() {
                     paymentStatus === "paid" ||
                     ["confirmed", "processing", "shipped", "delivered", "completed"].includes(status);
 
+                  const vendorPackages =
+                    Array.isArray(order.vendorPackages) && order.vendorPackages.length > 0
+                      ? order.vendorPackages
+                      : null;
+                  const isMultiVendor = Boolean(vendorPackages && vendorPackages.length > 1);
+
                   return (
                     <div
                       key={id}
                       className="rounded-2xl border p-5 hover:border-slate-300 transition-all space-y-4 bg-white shadow-xs"
                     >
-                      {/* Order Header */}
+                      {/* Parent Checkout Header */}
                       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b">
                         <div className="space-y-0.5">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                             Order Number
                           </span>
-                          <p className="font-mono text-xs font-black text-slate-900">
-                            {orderNumber}
-                          </p>
+                          <div className="flex items-center gap-2">
+                            <p className="font-mono text-xs font-black text-slate-900">
+                              {orderNumber}
+                            </p>
+                            {isMultiVendor && (
+                              <span className="rounded-full bg-slate-100 text-slate-700 px-2 py-0.5 text-[10px] font-extrabold border border-slate-200">
+                                Multi-Vendor ({vendorPackages.length} Dispatches)
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         <div className="space-y-0.5">
@@ -294,75 +293,265 @@ export function OrdersPageView() {
                         </div>
                       </div>
 
-                      {/* Items Preview */}
-                      {order.items && order.items.length > 0 && (
-                        <div className="space-y-1.5 text-xs text-slate-700 bg-slate-50/70 p-3 rounded-xl border border-slate-100">
-                          {order.items.slice(0, 3).map((item, idx) => {
-                            const isDelivered =
-                              status === "delivered" || status === "completed";
-                            return (
-                              <div
-                                key={idx}
-                                className="flex justify-between items-center gap-2"
-                              >
-                                <span className="truncate font-medium flex-1">
-                                  • {item.quantity} ×{" "}
-                                  {item.productName ||
-                                    item.name ||
-                                    "Product details unavailable"}
-                                  {item.variantName && (
-                                    <span className="text-muted-foreground ml-1.5">
-                                      ({item.variantName})
-                                    </span>
+                      {/* Segmented Vendor Dispatch Cards */}
+                      {vendorPackages ? (
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between text-xs text-slate-500 font-bold uppercase tracking-wider">
+                            <span className="flex items-center gap-1.5">
+                              <Truck className="size-3.5 text-[#007A55]" />
+                              Fulfillment Packages ({vendorPackages.length} {vendorPackages.length > 1 ? "Dispatches" : "Dispatch"})
+                            </span>
+                            {isMultiVendor && (
+                              <span className="text-[10px] lowercase font-medium tracking-normal text-slate-400">
+                                fulfilled independently by merchants
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="space-y-3">
+                            {vendorPackages.map((pkg, pIdx) => {
+                              const pkgRef =
+                                pkg.dispatchReference ||
+                                pkg.vendorPackageId ||
+                                `${orderNumber}-V${pIdx + 1}`;
+                              const pkgItems =
+                                Array.isArray(pkg.items) && pkg.items.length > 0
+                                  ? pkg.items
+                                  : (order.items || []).filter(
+                                      (it) => String(it.vendorId) === String(pkg.vendorId)
+                                    );
+                              const isPkgDelivered =
+                                pkg.fulfillmentStatus === "delivered" ||
+                                order.status === "delivered";
+
+                              return (
+                                <div
+                                  key={pkg.vendorId || pIdx}
+                                  className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-4 space-y-3 shadow-2xs hover:border-slate-300 transition-colors"
+                                >
+                                  {/* Dispatch Header */}
+                                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200/60">
+                                    <div className="flex items-center gap-2">
+                                      <Store className="size-3.5 text-[#007A55]" />
+                                      <span className="font-extrabold text-xs text-slate-900">
+                                        {pkg.vendorName || pkg.merchantName || "Merchant Partner"}
+                                      </span>
+                                      <span className="font-mono text-[11px] font-bold text-slate-600 bg-white px-2 py-0.5 rounded-md border border-slate-200 shadow-2xs">
+                                        {pkgRef}
+                                      </span>
+                                    </div>
+
+                                    <div className="flex items-center gap-2">
+                                      <OrderStatusBadge
+                                        status={pkg.fulfillmentStatus || pkg.acceptanceStatus}
+                                        type="order"
+                                      />
+                                    </div>
+                                  </div>
+
+                                  {/* Logistics & Estimate Details */}
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                                    <div className="flex items-center gap-1.5">
+                                      <Clock className="size-3 text-slate-400" />
+                                      <span>
+                                        Estimate:{" "}
+                                        {pkg.expectedDeliveryDate ? (
+                                          <strong className="text-[#007A55] font-bold">
+                                            {new Date(pkg.expectedDeliveryDate).toLocaleDateString(
+                                              undefined,
+                                              {
+                                                month: "short",
+                                                day: "numeric",
+                                                year: "numeric",
+                                              }
+                                            )}
+                                          </strong>
+                                        ) : (
+                                          <span className="text-slate-400 italic">
+                                            Awaiting merchant schedule
+                                          </span>
+                                        )}
+                                      </span>
+                                    </div>
+
+                                    {(pkg.carrier || pkg.assignedShipmentPartner?.partnerName) && (
+                                      <div className="flex items-center gap-1.5">
+                                        <Truck className="size-3 text-slate-400" />
+                                        <span>
+                                          Courier:{" "}
+                                          <strong className="text-slate-800">
+                                            {pkg.carrier ||
+                                              pkg.assignedShipmentPartner?.partnerName}
+                                          </strong>
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {/* Items in this Dispatch */}
+                                  {pkgItems.length > 0 && (
+                                    <div className="space-y-1.5 pt-1">
+                                      {pkgItems.map((item, iIdx) => (
+                                        <div
+                                          key={item._id || iIdx}
+                                          className="flex justify-between items-center gap-2 text-xs"
+                                        >
+                                          <span className="truncate font-medium text-slate-700 flex-1">
+                                            • {item.quantity} ×{" "}
+                                            {item.productName || item.name || "Product Item"}
+                                            {item.variantName && (
+                                              <span className="text-muted-foreground ml-1.5">
+                                                ({item.variantName})
+                                              </span>
+                                            )}
+                                          </span>
+                                          <div className="flex items-center gap-2 shrink-0">
+                                            <span className="font-semibold text-slate-800 text-xs">
+                                              {formatCurrency(
+                                                parsePrice(
+                                                  item.lineTotal ||
+                                                    item.unitPrice * (item.quantity || 1)
+                                                )
+                                              )}
+                                            </span>
+                                            {isPkgDelivered && item.productId && (
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setReviewTarget({
+                                                    orderId: id,
+                                                    productId: item.productId,
+                                                    productVariantId:
+                                                      item.productVariantId || null,
+                                                    productName:
+                                                      item.productName || item.name || "Product",
+                                                    orderNumber:
+                                                      order.orderNumber || "BB-ORDER",
+                                                  });
+                                                  setIsReviewModalOpen(true);
+                                                }}
+                                                className="rounded-full border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 px-2 py-0.5 text-[10px] font-bold transition-colors cursor-pointer flex items-center gap-1 shadow-2xs"
+                                              >
+                                                <Star className="size-2.5 text-amber-500 fill-amber-500" />
+                                                <span>Review</span>
+                                              </button>
+                                            )}
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
                                   )}
-                                </span>
-                                <div className="flex items-center gap-2 shrink-0">
-                                  <span className="font-semibold text-slate-800">
-                                    {formatCurrency(
-                                      parsePrice(
-                                        item.lineTotal ||
-                                          item.unitPrice * item.quantity ||
-                                          0
-                                      )
+
+                                  {/* Dispatch Footer & Actions */}
+                                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/50">
+                                    <span className="text-[11px] font-bold text-slate-700">
+                                      Dispatch Subtotal: {formatCurrency(parsePrice(pkg.subtotal || 0))}
+                                    </span>
+
+                                    <div className="flex items-center gap-2">
+                                      {(pkg.trackingNumber || pkg.trackingUrl) && (
+                                        <Link
+                                          href={`/orders/${id}/tracking`}
+                                          className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white hover:bg-slate-100 text-slate-800 text-[11px] font-bold px-3 py-1 shadow-2xs transition-colors"
+                                        >
+                                          <Truck className="size-3 text-[#007A55]" />
+                                          <span>Track Dispatch</span>
+                                          {pkg.trackingUrl && (
+                                            <ExternalLink className="size-2.5 text-slate-400" />
+                                          )}
+                                        </Link>
+                                      )}
+
+                                      {pkg.canCancel && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleOpenCancelModal(order, pkg.vendorId)
+                                          }
+                                          className="rounded-full border border-red-200 text-red-600 hover:bg-red-50 text-[11px] font-bold px-3 py-1 transition-colors cursor-pointer shadow-2xs"
+                                        >
+                                          Cancel Dispatch
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : (
+                        /* Items Preview (Legacy fallback) */
+                        order.items &&
+                        order.items.length > 0 && (
+                          <div className="space-y-1.5 text-xs text-slate-700 bg-slate-50/70 p-3 rounded-xl border border-slate-100">
+                            {order.items.slice(0, 3).map((item, idx) => {
+                              const isDelivered =
+                                status === "delivered" || status === "completed";
+                              return (
+                                <div
+                                  key={idx}
+                                  className="flex justify-between items-center gap-2"
+                                >
+                                  <span className="truncate font-medium flex-1">
+                                    • {item.quantity} ×{" "}
+                                    {item.productName ||
+                                      item.name ||
+                                      "Product details unavailable"}
+                                    {item.variantName && (
+                                      <span className="text-muted-foreground ml-1.5">
+                                        ({item.variantName})
+                                      </span>
                                     )}
                                   </span>
-                                  {isDelivered && item.productId && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setReviewTarget({
-                                          orderId: id,
-                                          productId: item.productId,
-                                          productVariantId:
-                                            item.productVariantId || null,
-                                          productName:
-                                            item.productName ||
-                                            item.name ||
-                                            "Product",
-                                          orderNumber:
-                                            order.orderNumber || "BB-ORDER",
-                                        });
-                                        setIsReviewModalOpen(true);
-                                      }}
-                                      className="rounded-full border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 px-2 py-0.5 text-[10px] font-bold transition-colors cursor-pointer flex items-center gap-1 shadow-2xs"
-                                    >
-                                      <Star className="size-2.5 text-amber-500 fill-amber-500" />
-                                      <span>Review</span>
-                                    </button>
-                                  )}
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <span className="font-semibold text-slate-800">
+                                      {formatCurrency(
+                                        parsePrice(
+                                          item.lineTotal ||
+                                            item.unitPrice * item.quantity ||
+                                            0
+                                        )
+                                      )}
+                                    </span>
+                                    {isDelivered && item.productId && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setReviewTarget({
+                                            orderId: id,
+                                            productId: item.productId,
+                                            productVariantId:
+                                              item.productVariantId || null,
+                                            productName:
+                                              item.productName ||
+                                              item.name ||
+                                              "Product",
+                                            orderNumber:
+                                              order.orderNumber || "BB-ORDER",
+                                          });
+                                          setIsReviewModalOpen(true);
+                                        }}
+                                        className="rounded-full border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 px-2 py-0.5 text-[10px] font-bold transition-colors cursor-pointer flex items-center gap-1 shadow-2xs"
+                                      >
+                                        <Star className="size-2.5 text-amber-500 fill-amber-500" />
+                                        <span>Review</span>
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
-                              </div>
-                            );
-                          })}
-                          {order.items.length > 3 && (
-                            <p className="text-muted-foreground text-[11px] pt-1">
-                              + {order.items.length - 3} more item(s) in this order
-                            </p>
-                          )}
-                        </div>
+                              );
+                            })}
+                            {order.items.length > 3 && (
+                              <p className="text-muted-foreground text-[11px] pt-1">
+                                + {order.items.length - 3} more item(s) in this order
+                              </p>
+                            )}
+                          </div>
+                        )
                       )}
 
-                      {/* Action Triggers */}
+                      {/* Parent Checkout Actions */}
                       <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-2">
                           {isPendingPayment && (
@@ -425,51 +614,18 @@ export function OrdersPageView() {
         </div>
       </div>
 
-      {/* Cancellation Confirmation Modal */}
+      {/* Cancellation Modal (Item-level & Dispatch-level) */}
       {showCancelModal && selectedOrderToCancel && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border space-y-4">
-            <div className="flex size-12 items-center justify-center rounded-full bg-red-50 text-red-600 mx-auto">
-              <XCircle className="size-6 stroke-[1.5]" />
-            </div>
-
-            <div className="text-center space-y-1">
-              <h2 className="text-base font-black text-slate-950">
-                Cancel Order {selectedOrderToCancel.orderNumber || ""}
-              </h2>
-              <p className="text-xs text-slate-600">
-                Are you sure you want to cancel this order? Warehouse inventory reserved for your order will be released. If your payment was already captured, an automatic refund will be processed to your original payment method. Refund processing time may vary depending on the payment provider.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 pt-2">
-              <button
-                type="button"
-                disabled={Boolean(cancellingOrderId)}
-                onClick={() => {
-                  setShowCancelModal(false);
-                  setSelectedOrderToCancel(null);
-                }}
-                className="w-full rounded-full border border-slate-200 bg-white py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                Keep Order
-              </button>
-
-              <button
-                type="button"
-                disabled={Boolean(cancellingOrderId)}
-                onClick={handleConfirmCancel}
-                className="w-full rounded-full bg-red-600 py-2.5 text-xs font-bold text-white hover:bg-red-700 transition-colors cursor-pointer shadow-xs disabled:opacity-50"
-              >
-                {cancellingOrderId ? "Cancelling..." : "Yes, Cancel Order"}
-              </button>
-            </div>
-          </div>
-        </div>
+        <CancelOrderModal
+          order={selectedOrderToCancel}
+          isOpen={showCancelModal}
+          onClose={handleCloseCancelModal}
+          onCancelled={() => {
+            handleCloseCancelModal();
+            refetchOrders();
+          }}
+          initialTargetVendorId={cancelTargetVendorId}
+        />
       )}
 
       {/* Write Review Modal */}

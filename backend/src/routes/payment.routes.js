@@ -139,6 +139,27 @@ router.get(
 );
 
 router.post(
+  "/admin/refunds/:id/approve",
+  authenticate,
+  requirePermissions(PERMISSIONS.REFUNDS_APPROVE, PERMISSIONS.PAYMENTS_MANAGE),
+  refundController.approveRefund
+);
+
+router.post(
+  "/admin/refunds/:id/reconcile",
+  authenticate,
+  requirePermissions(PERMISSIONS.FINANCE_MANAGE, PERMISSIONS.REFUNDS_APPROVE),
+  refundController.reconcileRefund
+);
+
+router.post(
+  "/admin/refunds/:id/reject",
+  authenticate,
+  requirePermissions(PERMISSIONS.REFUNDS_APPROVE, PERMISSIONS.PAYMENTS_MANAGE),
+  refundController.rejectRefund
+);
+
+router.post(
   "/orders/:orderId/refunds",
   authenticate,
   requirePermissions(PERMISSIONS.PAYMENTS_MANAGE),

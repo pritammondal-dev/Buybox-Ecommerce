@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Flame, Zap, ArrowRight } from "lucide-react";
 import { cn } from "../../../utils/cn.js";
 import { useStorefrontSettings } from "../../../hooks/useStorefrontSettings.js";
+import { SafeImage } from "../common/SafeImage.jsx";
+import { DEFAULT_PRODUCT_IMAGE } from "../../../utils/product-image.util.js";
 
 export function DealsPromoRow({
   hotDealsProducts = [],
@@ -108,9 +110,9 @@ export function DealsPromoRow({
                   className="group/thumb relative flex items-center justify-center w-full aspect-square rounded-xl bg-white p-2 border border-rose-100/90 shadow-2xs hover:shadow-xs hover:border-rose-300 hover:scale-[1.03] transition-all"
                 >
                   <div className="relative w-full h-full rounded-lg bg-slate-50/70 p-1 flex items-center justify-center overflow-hidden">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <SafeImage
                       src={item.image}
+                      fallbackSrc={DEFAULT_PRODUCT_IMAGE}
                       alt={item.name || "Today's hot deal product"}
                       className="max-h-full max-w-full object-contain group-hover/thumb:scale-105 transition-transform duration-300"
                       loading="lazy"
@@ -182,9 +184,9 @@ export function DealsPromoRow({
                     className="group/thumb relative flex items-center justify-center w-full aspect-square rounded-xl bg-white p-2 border border-amber-100/90 shadow-2xs hover:shadow-xs hover:border-amber-300 hover:scale-[1.03] transition-all"
                   >
                     <div className="relative w-full h-full rounded-lg bg-slate-50/70 p-1 flex items-center justify-center overflow-hidden">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
+                      <SafeImage
                         src={item.image}
+                        fallbackSrc={DEFAULT_PRODUCT_IMAGE}
                         alt={item.name || "Flash sale product"}
                         className="max-h-full max-w-full object-contain group-hover/thumb:scale-105 transition-transform duration-300"
                         loading="lazy"

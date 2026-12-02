@@ -34,6 +34,11 @@ class GoogleAuthService {
 
     try {
       const currentClientId = this.getClientId();
+      const nodeEnv = String(process.env.NODE_ENV || "development").toLowerCase().trim();
+      if (!currentClientId && (nodeEnv === "production" || nodeEnv === "staging")) {
+        throw new AppError("Google Sign-In is not configured on this server.", 503, "GOOGLE_NOT_CONFIGURED");
+      }
+
       const verifyOptions = {
         idToken,
       };

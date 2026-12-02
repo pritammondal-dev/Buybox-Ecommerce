@@ -38,6 +38,7 @@ import { OrderStatusTimeline } from "./OrderStatusTimeline.jsx";
 import { OrderPriceSummary } from "./OrderPriceSummary.jsx";
 import { OrderTrackingCard } from "./OrderTrackingCard.jsx";
 import { CancelOrderModal } from "./CancelOrderModal.jsx";
+import { OrderRefundStatusCard } from "./OrderRefundStatusCard.jsx";
 import { Skeleton } from "../../ui/Skeleton.jsx";
 import {
   isOrderCancellable,
@@ -69,6 +70,8 @@ export function OrderDetailsPageView({ orderId }) {
 
   const [order, setOrder] = useState(null);
   const [shipment, setShipment] = useState(null);
+  const [shipments, setShipments] = useState([]);
+  const [refunds, setRefunds] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -102,16 +105,38 @@ export function OrderDetailsPageView({ orderId }) {
           try {
             const shipRes = await shipmentService.getMyShipments();
             if (isCancelled) return;
-            const shipments =
+            const fetchedShipments =
               shipRes?.data?.shipments ||
               (Array.isArray(shipRes?.data) ? shipRes.data : []);
-            const matchedShipment = shipments.find(
+            const matchedShipments = fetchedShipments.filter(
               (s) =>
                 String(s.orderId?._id || s.orderId) === String(ord._id || orderId)
             );
-            setShipment(matchedShipment || null);
+            setShipments(matchedShipments);
+            setShipment(matchedShipments[0] || null);
           } catch {
-            if (!isCancelled) setShipment(null);
+            if (!isCancelled) {
+              setShipment(null);
+              setShipments([]);
+            }
+          }
+
+          // 3. Fetch authoritative refund progress if order is cancelled, partially refunded, or has cancellation refund
+          if (
+            ord.status === "cancelled" ||
+            ord.paymentStatus === "refunded" ||
+            ord.paymentStatus === "partially_refunded" ||
+            ord.cancellationRefundStatus
+          ) {
+            try {
+              const refRes = await orderService.getOrderRefundProgress(ord._id || orderId);
+              const refList = refRes?.data?.refunds || refRes?.data?.data?.refunds || [];
+              if (!isCancelled) {
+                setRefunds(Array.isArray(refList) ? refList : []);
+              }
+            } catch {
+              if (!isCancelled) setRefunds([]);
+            }
           }
         }
       } catch (err) {
@@ -408,6 +433,11 @@ export function OrderDetailsPageView({ orderId }) {
         isAwaitingVendorConfirmation={order.isAwaitingVendorConfirmation}
       />
 
+      {/* Customer Refund Processing Card */}
+      {refunds && refunds.length > 0 && (
+        <OrderRefundStatusCard refunds={refunds} />
+      )}
+
       {/* Estimated Delivery Information Card */}
       {order.status !== "cancelled" && (
         <div className="rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50/50 via-white to-slate-50 p-5 space-y-4">
@@ -597,7 +627,7 @@ export function OrderDetailsPageView({ orderId }) {
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-slate-900">
-                        Package {idx + 1}: {pkg.vendorName || "Merchant Partner"}
+                        {pkg.dispatchReference ? `Dispatch ${pkg.dispatchReference}` : `Package ${idx + 1}`}: {pkg.vendorName || pkg.merchantName || "Merchant Partner"}
                       </span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
@@ -807,7 +837,11 @@ export function OrderDetailsPageView({ orderId }) {
           <OrderPriceSummary order={order} />
 
           {/* Tracking Card */}
-          <OrderTrackingCard order={order} shipment={shipment} />
+          <OrderTrackingCard
+            order={order}
+            shipment={shipment}
+            shipments={order?.shipments?.length ? order.shipments : shipments}
+          />
 
           {/* Shipping Address Snapshot */}
           {order.shippingAddress && (

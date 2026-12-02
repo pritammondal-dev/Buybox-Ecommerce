@@ -126,8 +126,28 @@ export const resolveAuthContext = (config = {}) => {
     return "vendor";
   }
 
-  if (url.startsWith("/admin/") || url.startsWith("/superadmin/")) {
+  if (
+    url.startsWith("/admin/") ||
+    url.startsWith("/superadmin/") ||
+    url.startsWith("/orders/admin") ||
+    url.includes("/packing-slip")
+  ) {
     return "admin";
+  }
+
+  // Active browser URL fallback for administrator portal
+  if (
+    typeof window !== "undefined" &&
+    (window.location?.pathname?.startsWith("/administrator") ||
+      window.location?.pathname?.startsWith("/admin"))
+  ) {
+    const isCustomerExplicitRoute =
+      url.startsWith("/cart") ||
+      url.startsWith("/checkout") ||
+      url.startsWith("/customers/me");
+    if (!isCustomerExplicitRoute) {
+      return "admin";
+    }
   }
 
   // Active browser URL fallback for generic endpoints (e.g., /notifications, /support-tickets)
@@ -149,7 +169,7 @@ export const resolveAuthContext = (config = {}) => {
  * Request Interceptor
  * Automatically attaches in-memory access token based on explicit execution context:
  * - Vendor context: attaches vendor token (falls back to staff override).
- * - Customer context: attaches customer token (falls back to admin token if available).
+ * - Customer context: attaches customer token.
  * - Admin context: attaches admin token.
  * Strictly prevents cross-context token contamination.
  */
@@ -164,7 +184,7 @@ apiClient.interceptors.request.use(
     } else if (context === "admin" || context === "superadmin") {
       token = adminTokenManager.getAccessToken();
     } else {
-      token = tokenManager.getAccessToken() || adminTokenManager.getAccessToken();
+      token = tokenManager.getAccessToken();
     }
 
     if (token && !config.headers.Authorization) {
@@ -221,6 +241,9 @@ apiClient.interceptors.response.use(
 
     if (status === 401 && !originalRequest._retry && !isAuthRoute) {
       const context = resolveAuthContext(originalRequest);
+      if (context === "admin" || context === "superadmin") {
+        return Promise.reject(normalizeApiError(error));
+      }
       const isVendorReq = context === "vendor";
 
       if (isVendorReq) {

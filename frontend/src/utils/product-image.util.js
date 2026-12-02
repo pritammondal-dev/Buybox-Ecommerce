@@ -1,7 +1,75 @@
 /**
  * Product Image and Catalog Utility Helpers
  * Supports Phase 2L.1 Administrator Catalog Remediation (DEF-001, DEF-002, DEF-005, DEF-007, DEF-008, DEF-009)
+ * and DEF-STORE-03 Storefront Image Fallback Hardening.
  */
+
+export const DEFAULT_PRODUCT_IMAGE = "/images/placeholders/product-placeholder.svg";
+export const DEFAULT_BANNER_IMAGE = "/images/placeholders/banner-placeholder.svg";
+
+const UNRELIABLE_PLACEHOLDER_HOSTS = new Set([
+  "images.unsplash.com",
+  "source.unsplash.com",
+  "via.placeholder.com",
+  "placehold.co",
+]);
+
+/**
+ * Detect whether a URL points to an external placeholder service known to
+ * fail with Chrome Opaque Resource Blocking (ORB) or offline errors.
+ * Preserves actual vendor-uploaded images (/uploads/, S3, R2, custom CDN).
+ */
+export function isUnreliablePlaceholderUrl(url) {
+  if (!url || typeof url !== "string") return false;
+  const trimmed = url.trim();
+  if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return UNRELIABLE_PLACEHOLDER_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validate whether an image URL has a safe, renderable protocol/path.
+ */
+export function isValidImageUrl(url) {
+  if (!url || typeof url !== "string") return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  return (
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("data:image/")
+  );
+}
+
+/**
+ * Resolve a safe image URL with automatic fallback for missing, invalid,
+ * or unreliable external placeholder URLs.
+ */
+export function resolveSafeImageUrl(url, fallback = DEFAULT_PRODUCT_IMAGE) {
+  if (!isValidImageUrl(url)) {
+    return fallback;
+  }
+  const trimmed = url.trim();
+  if (isUnreliablePlaceholderUrl(trimmed)) {
+    return fallback;
+  }
+  return trimmed;
+}
+
+/**
+ * Convenience helper to resolve a product thumbnail with guaranteed local fallback.
+ */
+export function getSafeProductThumbnailUrl(product, fallback = DEFAULT_PRODUCT_IMAGE) {
+  const rawUrl = extractProductThumbnailUrl(product);
+  return resolveSafeImageUrl(rawUrl, fallback);
+}
 
 /**
  * Safely extracts a thumbnail image URL from a product object.

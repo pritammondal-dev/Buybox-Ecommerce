@@ -7,6 +7,22 @@
  */
 
 const logger = require("../../config/logger");
+const AppError = require("../../errors/AppError");
+
+const assertNonProduction = (operationName, payoutId) => {
+  const currentEnv = String(process.env.NODE_ENV || "development").trim().toLowerCase();
+  if (currentEnv === "production") {
+    logger.error(
+      { operationName, payoutId, env: currentEnv },
+      "SECURITY_VIOLATION: Attempted execution of PayoutSandboxAdapter in production"
+    );
+    throw new AppError(
+      "PayoutSandboxAdapter is strictly prohibited in production. An authoritative banking rail integration is required.",
+      500,
+      "SANDBOX_PAYOUT_PROHIBITED_IN_PRODUCTION"
+    );
+  }
+};
 
 const PAYOUT_ADAPTER_MODES = Object.freeze({
   SANDBOX: "sandbox_adapter",
@@ -36,6 +52,8 @@ class PayoutSandboxAdapter {
     bankSnapshot,
     reference = null,
   }) {
+    assertNonProduction("initiateTransfer", payoutId);
+
     logger.info(
       {
         mode: this.mode,
@@ -91,6 +109,8 @@ class PayoutSandboxAdapter {
    * Checks simulated transfer status
    */
   async checkTransferStatus({ payoutId, providerReference }) {
+    assertNonProduction("checkTransferStatus", payoutId);
+
     logger.info(
       { mode: this.mode, payoutId, providerReference },
       "Checking sandbox transfer status (SANDBOX_BOUNDARY)"

@@ -64,7 +64,10 @@ describe("PHASE E6 — CMS Special Event Page Builder Frontend Unit Tests", () =
     const pageContent = fs.readFileSync(pageRoutePath, "utf-8");
     assert.ok(pageContent.includes("generateMetadata"), "Must implement generateMetadata for SEO");
     assert.ok(pageContent.includes("getEventBySlug"), "Must fetch event data by slug");
-    assert.ok(pageContent.includes("notFound()"), "Must invoke notFound() on missing or unauthorized event");
+    assert.ok(
+      pageContent.includes("CampaignUnavailableState") || pageContent.includes("notFound()"),
+      "Must render branded unavailable/expired state or invoke notFound() on missing or unauthorized event"
+    );
     assert.ok(pageContent.includes("preview"), "Must support preview query parameter");
     assert.ok(pageContent.includes("token"), "Must support preview token verification");
   });

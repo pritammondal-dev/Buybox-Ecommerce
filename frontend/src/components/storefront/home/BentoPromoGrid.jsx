@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { useCategoryStore } from "../../../stores/category.store.js";
 import { getCategoryHref } from "../../../utils/category.util.js";
+import { SafeImage } from "../common/SafeImage.jsx";
+import { DEFAULT_BANNER_IMAGE } from "../../../utils/product-image.util.js";
 
 export function BentoPromoGrid({ categories = [] }) {
   const storeCategories = useCategoryStore((state) => state.categories);
@@ -55,9 +57,9 @@ export function BentoPromoGrid({ categories = [] }) {
             </div>
 
             <div className="mt-4 sm:mt-0 flex justify-end md:absolute md:right-3 md:bottom-2 md:w-5/12 max-w-[200px] pointer-events-none">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=450&q=80"
+              <SafeImage
+                src="/images/banners/promo-audio-essentials.png"
+                fallbackSrc={DEFAULT_BANNER_IMAGE}
                 alt="Studio audio hardware"
                 className="w-full object-contain drop-shadow-sm transition-transform duration-500 hover:scale-105"
                 loading="lazy"
@@ -91,9 +93,9 @@ export function BentoPromoGrid({ categories = [] }) {
               </div>
 
               <div className="mt-3 flex justify-end">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?auto=format&fit=crop&w=350&q=80"
+                <SafeImage
+                  src="/images/banners/cat-workspace-upgrade.png"
+                  fallbackSrc={DEFAULT_BANNER_IMAGE}
                   alt="High-resolution display monitor"
                   className="h-24 w-auto object-contain rounded-lg drop-shadow-xs"
                   loading="lazy"
@@ -125,9 +127,9 @@ export function BentoPromoGrid({ categories = [] }) {
               </div>
 
               <div className="mt-3 flex justify-end">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="https://images.unsplash.com/photo-1581783342308-f792dbdd27c5?auto=format&fit=crop&w=350&q=80"
+                <SafeImage
+                  src="/images/banners/promo-smart-gadgets.png"
+                  fallbackSrc={DEFAULT_BANNER_IMAGE}
                   alt="Precision hardware tools"
                   className="h-24 w-auto object-contain rounded-lg drop-shadow-xs"
                   loading="lazy"

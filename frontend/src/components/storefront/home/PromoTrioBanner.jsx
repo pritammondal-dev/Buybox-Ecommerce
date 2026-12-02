@@ -3,6 +3,8 @@
 import React from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { SafeImage } from "../common/SafeImage.jsx";
+import { DEFAULT_BANNER_IMAGE } from "../../../utils/product-image.util.js";
 
 export function PromoTrioBanner() {
   const BANNERS = [
@@ -13,7 +15,7 @@ export function PromoTrioBanner() {
       badge: "Extra 20% Savings",
       title: "Style That Speaks You",
       subtitle: "Discover the latest casual collections.",
-      image: "https://images.unsplash.com/photo-1509631179647-0177331693ae?auto=format&fit=crop&w=400&q=80",
+      image: "/images/banners/banner-stylish-looks.png",
     },
     {
       bg: "bg-[#FCE7F3]",
@@ -22,7 +24,7 @@ export function PromoTrioBanner() {
       badge: "Fresh Looks, Every Season",
       title: "Fresh Looks, Every Season",
       subtitle: "Effortless elegance for every moment.",
-      image: "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=400&q=80",
+      image: "/images/banners/banner-hot-deals.png",
     },
     {
       bg: "bg-[#FEF08A]",
@@ -31,7 +33,7 @@ export function PromoTrioBanner() {
       badge: "Fresh Looks, Every Season",
       title: "Fresh Looks, Every Season",
       subtitle: "Bright styles curated for your everyday.",
-      image: "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=400&q=80",
+      image: "/images/banners/banner-flash-sale.png",
     },
   ];
 
@@ -69,9 +71,9 @@ export function PromoTrioBanner() {
               </div>
 
               <div className="absolute right-2 bottom-0 w-36 sm:w-40 pointer-events-none">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <SafeImage
                   src={banner.image}
+                  fallbackSrc={DEFAULT_BANNER_IMAGE}
                   alt={banner.title}
                   className="w-full object-contain"
                   loading="lazy"

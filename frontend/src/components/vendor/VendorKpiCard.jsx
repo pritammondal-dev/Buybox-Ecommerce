@@ -102,16 +102,22 @@ export function VendorKpiCard({
 
       {(subtitle || trend) && (
         <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
-          {trend && (
-            <span
-              className={`inline-flex items-center gap-0.5 font-bold ${
-                trend.isPositive ? "text-emerald-700" : "text-rose-700"
-              }`}
-            >
-              {trend.isPositive ? <TrendingUp className="size-3" /> : <TrendingDown className="size-3" />}
-              {trend.value}
-            </span>
-          )}
+          {trend && (() => {
+            const isPositive =
+              trend.isPositive !== undefined
+                ? Boolean(trend.isPositive)
+                : trend.direction === "up" || trend.direction === "positive";
+            return (
+              <span
+                className={`inline-flex items-center gap-0.5 font-bold ${
+                  isPositive ? "text-emerald-700" : "text-rose-700"
+                }`}
+              >
+                {isPositive ? <TrendingUp className="size-3" /> : <TrendingDown className="size-3" />}
+                {trend.value}
+              </span>
+            );
+          })()}
           {subtitle && <span className="truncate">{subtitle}</span>}
         </div>
       )}

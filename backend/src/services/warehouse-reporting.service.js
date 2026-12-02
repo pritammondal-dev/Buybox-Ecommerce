@@ -8,6 +8,7 @@ const StockReceiving = require("../models/StockReceiving");
 const StockTransfer = require("../models/StockTransfer");
 const StockCount = require("../models/StockCount");
 const AppError = require("../errors/AppError");
+const { createSafeSearchRegex } = require("../utils/regex.util");
 
 /**
  * Helper to get list of ProductVariant IDs owned by a vendor.
@@ -173,31 +174,33 @@ const getWarehouseInventoryReport = async ({
 
   // Handle text search on SKU or Product Title
   if (search && search.trim()) {
-    const searchRegex = new RegExp(search.trim(), "i");
-    const matchedProducts = await Product.find({
-      $or: [{ name: searchRegex }, { title: searchRegex }],
-      deletedAt: null,
-    })
-      .select("_id")
-      .lean();
-    const matchedProductIds = matchedProducts.map((p) => p._id);
+    const searchRegex = createSafeSearchRegex(search);
+    if (searchRegex) {
+      const matchedProducts = await Product.find({
+        $or: [{ name: searchRegex }, { title: searchRegex }],
+        deletedAt: null,
+      })
+        .select("_id")
+        .lean();
+      const matchedProductIds = matchedProducts.map((p) => p._id);
 
-    const matchedVariants = await ProductVariant.find({
-      $or: [{ sku: searchRegex }, { productId: { $in: matchedProductIds } }],
-      deletedAt: null,
-    })
-      .select("_id")
-      .lean();
+      const matchedVariants = await ProductVariant.find({
+        $or: [{ sku: searchRegex }, { productId: { $in: matchedProductIds } }],
+        deletedAt: null,
+      })
+        .select("_id")
+        .lean();
 
-    const matchedVariantIds = matchedVariants.map((v) => v._id);
+      const matchedVariantIds = matchedVariants.map((v) => v._id);
 
-    if (invQuery.productVariantId) {
-      const allowedSet = new Set(vendorVariantIds.map((id) => id.toString()));
-      invQuery.productVariantId = {
-        $in: matchedVariantIds.filter((id) => allowedSet.has(id.toString())),
-      };
-    } else {
-      invQuery.productVariantId = { $in: matchedVariantIds };
+      if (invQuery.productVariantId) {
+        const allowedSet = new Set(vendorVariantIds.map((id) => id.toString()));
+        invQuery.productVariantId = {
+          $in: matchedVariantIds.filter((id) => allowedSet.has(id.toString())),
+        };
+      } else {
+        invQuery.productVariantId = { $in: matchedVariantIds };
+      }
     }
   }
 

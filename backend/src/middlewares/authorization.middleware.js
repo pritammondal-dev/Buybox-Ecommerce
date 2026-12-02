@@ -192,8 +192,30 @@ const requireRoles = (...allowedRoles) => {
   };
 };
 
+const requireSuperAdmin = (req, res, next) => {
+  if (!req.user) {
+    return next(
+      new AppError("Authentication required", 401, "AUTHENTICATION_REQUIRED"),
+    );
+  }
+
+  if (!isSuperAdmin(req.user.role)) {
+    return next(
+      new AppError(
+        "Access denied. Superadmin authority required.",
+        403,
+        "FORBIDDEN",
+      ),
+    );
+  }
+
+  next();
+};
+
 module.exports = {
   requirePermissions,
   requireRoles,
+  requireSuperAdmin,
+  isSuperAdmin,
   checkPermissionsMatch,
 };

@@ -210,6 +210,58 @@ const releaseRefundReservation = async (
   );
 };
 
+const finalizeRefundReservation = async (
+  paymentId,
+  amount,
+  options = {}
+) => {
+  const decimalAmount = toDecimal128(amount);
+  const negativeDecimalAmount = toDecimal128(
+    `-${decimalAmount.toString().replace(/^-/, "")}`
+  );
+
+  const updated = await Payment.findOneAndUpdate(
+    {
+      _id: paymentId,
+      $expr: {
+        $gte: [
+          {
+            $ifNull: [
+              "$refundReservedAmount",
+              mongoose.Types.Decimal128.fromString("0"),
+            ],
+          },
+          decimalAmount,
+        ],
+      },
+    },
+    {
+      $inc: {
+        refundReservedAmount: negativeDecimalAmount,
+        refundedAmount: decimalAmount,
+      },
+    },
+    {
+      new: true,
+      runValidators: true,
+      session: options.session,
+    }
+  );
+
+  if (updated) {
+    const totalAmount = Number(updated.amount?.toString() || 0);
+    const totalRefunded = Number(updated.refundedAmount?.toString() || 0);
+    const newStatus =
+      totalRefunded >= totalAmount ? "refunded" : "partially_refunded";
+    if (updated.status !== newStatus) {
+      updated.status = newStatus;
+      await updated.save({ session: options.session });
+    }
+  }
+
+  return updated;
+};
+
 const cancelPendingPayment = async (
   paymentId,
   options = {}
@@ -358,6 +410,7 @@ module.exports = {
   updateById,
   reserveRefundAmount,
   releaseRefundReservation,
+  finalizeRefundReservation,
   cancelPendingPayment,
   cancelUncompletedPayment,
 };

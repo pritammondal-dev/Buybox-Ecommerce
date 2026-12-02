@@ -142,6 +142,12 @@ const markWithdrawalPaid = async (req, res) => {
   const result = await withdrawalRequestService.markWithdrawalPaid({
     withdrawalId: req.params.id,
     providerReference: req.body.providerReference,
+    bankReference: req.body.bankReference,
+    transferProofRef: req.body.transferProofRef,
+    bankTransferDate: req.body.bankTransferDate,
+    confirmationNote: req.body.confirmationNote,
+    confirmedByTreasury: req.body.confirmedByTreasury,
+    actor: req.user,
     actorId,
     ipAddress: req.ip,
     userAgent: req.get("User-Agent"),

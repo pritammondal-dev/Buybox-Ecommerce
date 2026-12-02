@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "../../../utils/cn.js";
 import { useBannerSlot } from "../../../hooks/useBannerSlot.js";
+import { SafeImage } from "../common/SafeImage.jsx";
+import { DEFAULT_BANNER_IMAGE } from "../../../utils/product-image.util.js";
 
 export function HeroSection({ initialBanners = [], initialCampaign = null, inactiveSlots = [] }) {
   const [currentSlide, setCurrentSlide] = useState(0);
@@ -122,9 +124,9 @@ export function HeroSection({ initialBanners = [], initialCampaign = null, inact
                   tabIndex={0}
                   aria-label={current.title || "Hero promotional banner"}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <SafeImage
                     src={current.bannerImage}
+                    fallbackSrc={DEFAULT_BANNER_IMAGE}
                     alt={current.title || "Hero promotional banner"}
                     className="size-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.02]"
                     loading="eager"

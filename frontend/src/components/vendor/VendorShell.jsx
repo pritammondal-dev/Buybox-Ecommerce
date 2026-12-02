@@ -39,7 +39,7 @@ export function VendorShell({ children }) {
   const hasNoVendor = (isInitialized || isVendorInitialized) && (isAuthenticated || isVendorSession) && !isAdmin && !isPureCustomer && !isLoading && !vendorProfile;
 
   useEffect(() => {
-    if (!isVendorInitialized || !vendorTokenManager.hasAccessToken()) {
+    if (!isVendorInitialized && !vendorTokenManager.hasAccessToken()) {
       useAuthStore.getState().initializeVendorAuth();
     }
   }, [isVendorInitialized]);

@@ -189,6 +189,7 @@ export function SearchBar({
       <form
         onSubmit={handleSubmit}
         role="search"
+        suppressHydrationWarning
         className="relative flex w-full items-center rounded-full border border-input bg-background shadow-xs transition-all focus-within:border-[#007A55] focus-within:ring-2 focus-within:ring-[#007A55]/20"
       >
         {/* Category Scope Selector (optional) */}
@@ -233,6 +234,7 @@ export function SearchBar({
             onKeyDown={handleKeyDown}
             placeholder={placeholder}
             autoComplete="off"
+            suppressHydrationWarning
             className="h-10 w-full rounded-full bg-transparent pl-10 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
 
@@ -262,6 +264,7 @@ export function SearchBar({
         <button
           type="submit"
           aria-label="Submit search"
+          suppressHydrationWarning
           className="mr-1 size-8.5 flex shrink-0 items-center justify-center rounded-full bg-[#007A55] text-white shadow-xs hover:bg-[#006346] active:scale-95 transition-all cursor-pointer"
         >
           <Search className="size-4" />

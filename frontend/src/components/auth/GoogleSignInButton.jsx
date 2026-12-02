@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState, useCallback } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuthStore } from "../../stores/auth.store.js";
+import { getGoogleSignInOriginSupport } from "../../utils/google-auth.util.js";
 
 /**
  * Production Google Sign-In Button Component
@@ -123,8 +124,13 @@ export function GoogleSignInButton({
       return;
     }
 
-    if (!clientId) {
-      // Configuration is missing
+    const originSupport = getGoogleSignInOriginSupport({
+      clientId,
+      origin: typeof window !== "undefined" ? window.location.origin : "",
+      allowedOriginsEnv: process.env.NEXT_PUBLIC_GOOGLE_ALLOWED_ORIGINS || "",
+    });
+
+    if (!originSupport.isSupported) {
       return;
     }
 
@@ -171,8 +177,14 @@ export function GoogleSignInButton({
    * Fallback button click handler (when rendered button isn't loaded or client ID is missing)
    */
   const handleFallbackClick = () => {
-    if (!clientId) {
-      const msg = "Google Sign-In is not configured. Missing NEXT_PUBLIC_GOOGLE_CLIENT_ID.";
+    const originSupport = getGoogleSignInOriginSupport({
+      clientId,
+      origin: typeof window !== "undefined" ? window.location.origin : "",
+      allowedOriginsEnv: process.env.NEXT_PUBLIC_GOOGLE_ALLOWED_ORIGINS || "",
+    });
+
+    if (!originSupport.isSupported) {
+      const msg = originSupport.message;
       if (onError) onError(msg);
       else toast.error(msg);
       return;

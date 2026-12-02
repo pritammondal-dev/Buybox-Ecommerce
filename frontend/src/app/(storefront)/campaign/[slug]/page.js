@@ -1,33 +1,38 @@
 import React, { Suspense } from "react";
-import Link from "next/link";
-import { notFound } from "next/navigation";
-import { Sparkles, Tag, ArrowRight } from "lucide-react";
 import { campaignService } from "../../../../services/campaign.service.js";
 import { CampaignDetailView } from "./CampaignDetailView.jsx";
+import { CampaignUnavailableState } from "../../../../components/storefront/common/CampaignUnavailableState.jsx";
+import { classifyCampaignOrEventError } from "../../../../utils/campaign-state.util.js";
 import { Skeleton } from "../../../../components/ui/Skeleton.jsx";
 
 export async function generateMetadata({ params }) {
   const resolvedParams = await params;
   const slug = resolvedParams?.slug || "";
 
-  try {
-    const res = await campaignService.getCampaignBySlug(slug);
-    const campaign = res?.data;
-    if (campaign) {
-      return {
-        title: `${campaign.name} | Exclusive Deals | Buybox`,
-        description:
-          campaign.description ||
-          `Limited time event: Discover verified discounts during ${campaign.name} on Buybox.`,
-      };
+  if (slug) {
+    try {
+      const res = await campaignService.getCampaignBySlug(slug);
+      const campaign = res?.data;
+      if (campaign) {
+        return {
+          title: `${campaign.name} | Exclusive Deals | Buybox`,
+          description:
+            campaign.description ||
+            `Limited time event: Discover verified discounts during ${campaign.name} on Buybox.`,
+        };
+      }
+    } catch {
+      // Fall through to non-indexed unavailable metadata
     }
-  } catch {
-    // Return standard fallback
   }
 
   return {
-    title: "Special Campaign | Buybox",
-    description: "Limited time deals and promotions on high-fidelity audio equipment at Buybox.",
+    title: "Campaign Unavailable | Buybox",
+    description: "Explore active deals and promotions on Buybox.",
+    robots: {
+      index: false,
+      follow: false,
+    },
   };
 }
 
@@ -50,19 +55,28 @@ export default async function CampaignPage({ params, searchParams }) {
   const slug = resolvedParams?.slug || "";
   const isPreview = resolvedSearchParams?.preview === "true";
 
+  if (!slug || !String(slug).trim()) {
+    return <CampaignUnavailableState state="unavailable" entityLabel="Campaign" />;
+  }
+
   let campaign = null;
+  let errorState = null;
   try {
     const res = await campaignService.getCampaignBySlug(
       slug,
       isPreview ? { preview: "true" } : {}
     );
     campaign = res?.data;
-  } catch {
-    notFound();
+  } catch (err) {
+    errorState = classifyCampaignOrEventError(err).state;
+  }
+
+  if (errorState) {
+    return <CampaignUnavailableState state={errorState} entityLabel="Campaign" />;
   }
 
   if (!campaign) {
-    notFound();
+    return <CampaignUnavailableState state="unavailable" entityLabel="Campaign" />;
   }
 
   return (

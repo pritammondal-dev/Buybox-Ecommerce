@@ -1,10 +1,12 @@
 const mongoose = require("mongoose");
 
+const Review = require("../models/Review");
 const reviewRepository = require("../repositories/review.repository");
 const productRepository = require("../repositories/product.repository");
 const orderRepository = require("../repositories/order.repository");
 const customerRepository = require("../repositories/customer.repository");
 const AppError = require("../errors/AppError");
+const { maskPersonName } = require("../utils/masking.util");
 
 const validateObjectId = (value, fieldName) => {
   if (!mongoose.isValidObjectId(value)) {
@@ -207,15 +209,68 @@ const getReviewById = async (
   return review;
 };
 
+/**
+ * Explicit Public Review Serializer
+ * Strips all internal identifiers (customerId, userId, orderId, helpfulVoters, moderationReason, metadata)
+ * while preserving storefront rendering fields and masked reviewer identity.
+ */
+const serializePublicReview = (review) => {
+  if (!review) return null;
+
+  let rawName = null;
+  const user = review.customerId?.userId;
+  if (user) {
+    if (user.name) {
+      rawName = user.name;
+    } else if (user.firstName) {
+      rawName = `${user.firstName} ${user.lastName || ""}`.trim();
+    }
+  }
+
+  const maskedName = maskPersonName(rawName, "Verified Customer");
+
+  return {
+    _id: review._id,
+    id: review._id,
+    productId: review.productId,
+    productVariantId: review.productVariantId || null,
+    rating: review.rating,
+    title: review.title || null,
+    comment: review.comment || null,
+    isVerifiedPurchase: Boolean(review.isVerifiedPurchase),
+    userName: maskedName,
+    userDisplayName: maskedName,
+    vendorResponse: review.vendorResponse || null,
+    vendorRespondedAt: review.vendorRespondedAt || null,
+    helpfulCount:
+      typeof review.helpfulCount === "number"
+        ? review.helpfulCount
+        : Array.isArray(review.helpfulVoters)
+        ? review.helpfulVoters.length
+        : 0,
+    createdAt: review.createdAt,
+    updatedAt: review.updatedAt,
+  };
+};
+
 const getProductReviews = async (
   productId
 ) => {
   await getActiveProduct(productId);
 
-  return reviewRepository.findMany({
+  const reviews = await Review.find({
     productId,
     status: "approved",
-  });
+  })
+    .populate({
+      path: "customerId",
+      select: "userId",
+      populate: { path: "userId", select: "name firstName lastName" },
+    })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  return reviews.map(serializePublicReview);
 };
 
 const updateReview = async (
@@ -429,7 +484,6 @@ const markHelpful = async (
   return review;
 };
 
-const Review = require("../models/Review");
 const Product = require("../models/Product");
 const { resolveApprovedVendor } = require("../middlewares/vendor.middleware");
 const { encodeSecureId } = require("../utils/secure-id.util");

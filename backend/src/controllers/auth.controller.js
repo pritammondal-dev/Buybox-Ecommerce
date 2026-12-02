@@ -151,6 +151,8 @@ const logout = asyncHandler(async (req, res) => {
 
   res.clearCookie(COOKIE_NAMES.CUSTOMER, clearOpts);
   res.clearCookie(COOKIE_NAMES.LEGACY_REFRESH, clearOpts);
+  res.clearCookie(COOKIE_NAMES.CUSTOMER, { ...clearOpts, path: "/" });
+  res.clearCookie(COOKIE_NAMES.LEGACY_REFRESH, { ...clearOpts, path: "/" });
 
   return sendSuccess(res, {
     statusCode: 200,

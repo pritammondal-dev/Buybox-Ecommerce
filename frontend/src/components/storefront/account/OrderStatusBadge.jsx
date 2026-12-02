@@ -106,12 +106,40 @@ export function OrderStatusBadge({ status, type = "order", size = "sm" }) {
         </span>
       );
     case "vendor_rejected":
+    case "under_triage":
       return (
         <span
           className={`inline-flex items-center gap-1.5 rounded-full font-extrabold bg-rose-50 text-rose-700 border border-rose-200/80 ${sizeClasses}`}
         >
           <AlertCircle className={iconSize} />
           <span>Under Operations Review</span>
+        </span>
+      );
+    case "partially_shipped":
+      return (
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200/80 ${sizeClasses}`}
+        >
+          <Truck className={iconSize} />
+          <span>Partially Shipped</span>
+        </span>
+      );
+    case "partially_delivered":
+      return (
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full font-extrabold bg-teal-50 text-teal-800 border border-teal-200/80 ${sizeClasses}`}
+        >
+          <CheckCircle2 className={iconSize} />
+          <span>Partially Delivered</span>
+        </span>
+      );
+    case "partially_cancelled":
+      return (
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full font-extrabold bg-amber-50 text-amber-800 border border-amber-200/80 ${sizeClasses}`}
+        >
+          <AlertCircle className={iconSize} />
+          <span>Partially Cancelled</span>
         </span>
       );
     case "confirmed":

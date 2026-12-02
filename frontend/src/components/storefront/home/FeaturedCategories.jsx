@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ArrowRight, ChevronRight, ChevronLeft } from "lucide-react";
 import { cn } from "../../../utils/cn.js";
 import { getCategorySlug, getCategoryHref } from "../../../utils/category.util.js";
+import { SafeImage } from "../common/SafeImage.jsx";
+import { DEFAULT_PRODUCT_IMAGE } from "../../../utils/product-image.util.js";
 
 const DEFAULT_SHOP_CATEGORIES = [
   {
@@ -12,56 +14,56 @@ const DEFAULT_SHOP_CATEGORIES = [
     slug: "mobiles",
     count: "350+ products",
     bgTint: "bg-[#E0F2FE] border-sky-200/80 hover:border-sky-400",
-    image: "https://images.unsplash.com/photo-1598327105666-5b89351aff97?auto=format&fit=crop&w=300&q=80",
+    image: "/images/banners/promo-smart-gadgets.png",
   },
   {
     name: "Laptops",
     slug: "laptops",
     count: "280+ products",
     bgTint: "bg-[#E0F7FA] border-cyan-200/80 hover:border-cyan-400",
-    image: "https://images.unsplash.com/photo-1496181133206-80ce9b88a853?auto=format&fit=crop&w=300&q=80",
+    image: "/images/banners/cat-workspace-upgrade.png",
   },
   {
     name: "Audio",
     slug: "audio",
     count: "420+ products",
     bgTint: "bg-[#FEF3C7] border-amber-200/80 hover:border-amber-400",
-    image: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=300&q=80",
+    image: "/images/banners/promo-audio-essentials.png",
   },
   {
     name: "TV & Home Appliances",
     slug: "tv-appliances",
     count: "190+ products",
     bgTint: "bg-[#F1F5F9] border-slate-300/80 hover:border-slate-400",
-    image: "https://images.unsplash.com/photo-1593359677879-a4bb92f829d1?auto=format&fit=crop&w=300&q=80",
+    image: "/images/banners/promo-home-kitchen.png",
   },
   {
     name: "Accessories",
     slug: "accessories",
     count: "650+ products",
     bgTint: "bg-[#DCFCE7] border-emerald-200/80 hover:border-emerald-400",
-    image: "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=300&q=80",
+    image: "/images/banners/promo-brand-deals.png",
   },
   {
     name: "Smart Home",
     slug: "smart-home",
     count: "150+ products",
     bgTint: "bg-[#ECFCCB] border-lime-200/80 hover:border-lime-400",
-    image: "https://images.unsplash.com/photo-1543512214-318c7553f230?auto=format&fit=crop&w=300&q=80",
+    image: "/images/banners/promo-smart-home.png",
   },
   {
     name: "Gaming",
     slug: "gaming",
     count: "200+ products",
     bgTint: "bg-[#F3E8FF] border-purple-200/80 hover:border-purple-400",
-    image: "https://images.unsplash.com/photo-1612287233207-6f81c96a41f6?auto=format&fit=crop&w=300&q=80",
+    image: "/images/banners/cat-audio-mood.png",
   },
   {
     name: "Fashion",
     slug: "fashion",
     count: "380+ products",
     bgTint: "bg-[#FFE4E6] border-rose-200/80 hover:border-rose-400",
-    image: "https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=300&q=80",
+    image: "/images/banners/banner-stylish-looks.png",
   },
 ];
 
@@ -89,7 +91,7 @@ export function FeaturedCategories({ initialCategories = [] }) {
           image:
             cat.image?.url ||
             def?.image ||
-            "https://images.unsplash.com/photo-1598327105666-5b89351aff97?auto=format&fit=crop&w=300&q=80",
+            DEFAULT_PRODUCT_IMAGE,
         };
       });
     }
@@ -149,9 +151,9 @@ export function FeaturedCategories({ initialCategories = [] }) {
                       cat.bgTint
                     )}
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <SafeImage
                       src={cat.image}
+                      fallbackSrc={DEFAULT_PRODUCT_IMAGE}
                       alt={cat.name}
                       className="size-full object-contain rounded-full group-hover/cat:scale-110 transition-transform duration-300"
                       loading="lazy"

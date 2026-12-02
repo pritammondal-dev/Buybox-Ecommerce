@@ -24,8 +24,17 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { adminFinanceService } from "@/services/admin/finance.service";
+import { useAuth } from "@/hooks/useAuth.js";
 
 export default function AdminWithdrawalsQueuePage() {
+  const { user } = useAuth();
+  const isSuperAdminUser =
+    user?.role === "superadmin" ||
+    user?.role === "super_admin" ||
+    user?.isSuperAdmin === true ||
+    (Array.isArray(user?.roles) &&
+      user.roles.some((r) => r === "superadmin" || r === "super_admin"));
+
   const [withdrawals, setWithdrawals] = useState([]);
   const [meta, setMeta] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
   const [isLoading, setIsLoading] = useState(true);
@@ -45,6 +54,12 @@ export default function AdminWithdrawalsQueuePage() {
 
   const [markPaidModalItem, setMarkPaidModalItem] = useState(null);
   const [providerReference, setProviderReference] = useState("");
+  const [transferProofRef, setTransferProofRef] = useState("");
+  const [bankTransferDate, setBankTransferDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [confirmationNote, setConfirmationNote] = useState("");
+  const [confirmedByTreasury, setConfirmedByTreasury] = useState(false);
   const [isMarkingPaid, setIsMarkingPaid] = useState(false);
 
   const [markFailedModalItem, setMarkFailedModalItem] = useState(null);
@@ -158,19 +173,42 @@ export default function AdminWithdrawalsQueuePage() {
   const handleMarkPaid = async (e) => {
     e.preventDefault();
     if (!markPaidModalItem) return;
+    if (!isSuperAdminUser) {
+      toast.error("Superadmin authority required to settle payouts");
+      return;
+    }
+    if (!confirmedByTreasury) {
+      toast.error("Treasury confirmation is mandatory to record verified banking settlement");
+      return;
+    }
+    if (!providerReference.trim() || providerReference.trim().length < 8) {
+      toast.error("A valid banking UTR / reference (at least 8 characters) is required");
+      return;
+    }
+
     setIsMarkingPaid(true);
     try {
-      await adminFinanceService.markWithdrawalPaid(markPaidModalItem._id || markPaidModalItem.id, {
-        providerReference: providerReference.trim() || undefined,
-      });
-      toast.success("Withdrawal marked as COMPLETED", {
-        description: "Double-entry disbursement journal posted and clearing accounts updated.",
+      await adminFinanceService.markWithdrawalPaid(
+        markPaidModalItem._id || markPaidModalItem.id,
+        {
+          providerReference: providerReference.trim(),
+          transferProofRef: transferProofRef.trim() || undefined,
+          bankTransferDate: bankTransferDate || undefined,
+          confirmationNote: confirmationNote.trim() || undefined,
+          confirmedByTreasury: true,
+        }
+      );
+      toast.success("Banking Settlement Verified & Recorded", {
+        description: "Disbursement double-entry journal posted; payout marked COMPLETED.",
       });
       setMarkPaidModalItem(null);
       setProviderReference("");
+      setTransferProofRef("");
+      setConfirmationNote("");
+      setConfirmedByTreasury(false);
       await loadWithdrawals(meta.page);
     } catch (err) {
-      toast.error("Action failed", {
+      toast.error("Settlement recording failed", {
         description: err.response?.data?.message || err.message,
       });
     } finally {
@@ -231,10 +269,22 @@ export default function AdminWithdrawalsQueuePage() {
             <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Processing
           </span>
         );
+      case "pending_confirmation":
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-cyan-50 text-cyan-700 border border-cyan-200">
+            <Clock className="w-3.5 h-3.5" /> Pending Bank Confirmation
+          </span>
+        );
       case "completed":
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
             <CheckCircle2 className="w-3.5 h-3.5" /> Disbursed (Paid)
+          </span>
+        );
+      case "reconciliation_required":
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+            <AlertCircle className="w-3.5 h-3.5" /> Reconciliation Required
           </span>
         );
       case "rejected":
@@ -296,7 +346,9 @@ export default function AdminWithdrawalsQueuePage() {
             { id: "pending_review", label: "Pending Review" },
             { id: "approved", label: "Approved" },
             { id: "processing", label: "Processing" },
-            { id: "completed", label: "Completed" },
+            { id: "pending_confirmation", label: "Pending Confirmation" },
+            { id: "completed", label: "Disbursed" },
+            { id: "reconciliation_required", label: "Reconciliation Required" },
             { id: "rejected", label: "Rejected" },
             { id: "failed", label: "Failed" },
           ].map((tab) => (
@@ -430,20 +482,45 @@ export default function AdminWithdrawalsQueuePage() {
                           </button>
                         )}
 
-                        {w.status === "processing" && (
+                        {(w.status === "processing" ||
+                          w.status === "pending_confirmation" ||
+                          w.status === "approved") && (
                           <>
-                            <button
-                              onClick={() => setMarkPaidModalItem(w)}
-                              className="px-2.5 py-1 text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition"
-                            >
-                              Mark Paid
-                            </button>
-                            <button
-                              onClick={() => setMarkFailedModalItem(w)}
-                              className="px-2.5 py-1 text-xs font-semibold bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 rounded-lg transition"
-                            >
-                              Mark Failed
-                            </button>
+                            {isSuperAdminUser ? (
+                              <button
+                                onClick={() => {
+                                  setMarkPaidModalItem(w);
+                                  setProviderReference("");
+                                  setTransferProofRef("");
+                                  setBankTransferDate(
+                                    new Date().toISOString().slice(0, 10)
+                                  );
+                                  setConfirmationNote("");
+                                  setConfirmedByTreasury(false);
+                                }}
+                                className="px-2.5 py-1 text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition inline-flex items-center gap-1"
+                                title="Record verified offline or banking settlement"
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                                Record Settlement
+                              </button>
+                            ) : (
+                              <span
+                                className="px-2.5 py-1 text-xs font-medium text-slate-400 bg-slate-100 rounded-lg cursor-not-allowed inline-flex items-center gap-1"
+                                title="Superadmin authority required to settle payouts"
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                                Superadmin Settlement
+                              </span>
+                            )}
+                            {w.status === "processing" && (
+                              <button
+                                onClick={() => setMarkFailedModalItem(w)}
+                                className="px-2.5 py-1 text-xs font-semibold bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 rounded-lg transition"
+                              >
+                                Mark Failed
+                              </button>
+                            )}
                           </>
                         )}
                       </div>
@@ -599,42 +676,162 @@ export default function AdminWithdrawalsQueuePage() {
         </div>
       )}
 
-      {/* Mark Paid Modal */}
+      {/* Record Verified Banking Settlement Modal */}
       {markPaidModalItem && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
-            <h3 className="text-base font-bold text-slate-900">Record Payout Settlement (Mark Paid)</h3>
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                Record Verified Banking Settlement
+              </h3>
+              <button
+                onClick={() => setMarkPaidModalItem(null)}
+                className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+              >
+                &times;
+              </button>
+            </div>
+
             <p className="text-xs text-slate-600">
-              Confirm that the bank transfer of <span className="font-bold text-slate-900">{formatCurrency(markPaidModalItem.amount)}</span> has settled.
+              Authoritatively record an offline or external bank transfer
+              settlement for withdrawal{" "}
+              <span className="font-mono font-bold text-slate-800">
+                {markPaidModalItem.withdrawalNumber}
+              </span>{" "}
+              of{" "}
+              <span className="font-bold text-slate-900">
+                {formatCurrency(markPaidModalItem.amount)}
+              </span>
+              .
             </p>
-            <form onSubmit={handleMarkPaid} className="space-y-3">
+
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+              <div>
+                <strong>Beneficiary:</strong>{" "}
+                {markPaidModalItem.bankSnapshot?.accountHolderName}
+              </div>
+              <div>
+                <strong>Destination Bank:</strong>{" "}
+                {markPaidModalItem.bankSnapshot?.bankName} (
+                {markPaidModalItem.bankSnapshot?.accountNumberMasked})
+              </div>
+              <div>
+                <strong>IFSC Code:</strong>{" "}
+                {markPaidModalItem.bankSnapshot?.ifscCode}
+              </div>
+            </div>
+
+            {!isSuperAdminUser && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <strong>Superadmin Authority Required:</strong> Only platform
+                  Superadmins can record verified manual banking settlements.
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={handleMarkPaid} className="space-y-3.5">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Bank UTR / Transaction Reference (Optional)
+                  Authoritative Banking UTR / RRN{" "}
+                  <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
+                  required
                   value={providerReference}
                   onChange={(e) => setProviderReference(e.target.value)}
-                  placeholder="e.g. UTR-20261030-9872134"
-                  className="w-full p-2 border border-slate-300 rounded-lg text-xs font-mono text-slate-800"
+                  placeholder="e.g. SBIN00192847123456 or 432012345678"
+                  className="w-full p-2 border border-slate-300 rounded-lg text-xs font-mono text-slate-800 focus:ring-2 focus:ring-emerald-500"
+                />
+                <span className="text-[10px] text-slate-500 block mt-0.5">
+                  Must be a valid 16–22 alphanumeric NEFT/RTGS UTR or 12-digit
+                  IMPS RRN. Arbitrary strings or mock keys will be rejected.
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Bank Transfer Date <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={bankTransferDate}
+                    onChange={(e) => setBankTransferDate(e.target.value)}
+                    max={new Date().toISOString().slice(0, 10)}
+                    className="w-full p-2 border border-slate-300 rounded-lg text-xs text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Treasury Proof / Voucher Ref
+                  </label>
+                  <input
+                    type="text"
+                    value={transferProofRef}
+                    onChange={(e) => setTransferProofRef(e.target.value)}
+                    placeholder="e.g. BATCH-20261115-01"
+                    className="w-full p-2 border border-slate-300 rounded-lg text-xs font-mono text-slate-800"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Settlement & Audit Confirmation Note
+                </label>
+                <textarea
+                  rows={2}
+                  value={confirmationNote}
+                  onChange={(e) => setConfirmationNote(e.target.value)}
+                  placeholder="Enter treasury voucher details or bank statement reference..."
+                  className="w-full p-2 border border-slate-300 rounded-lg text-xs text-slate-800"
                 />
               </div>
-              <div className="flex justify-end gap-3 pt-2">
+
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={confirmedByTreasury}
+                    onChange={(e) => setConfirmedByTreasury(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-emerald-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span className="text-xs text-emerald-950 font-medium">
+                    I certify under penalty of internal audit that this bank
+                    transfer was authoritatively settled on the official
+                    banking rail, funds were deducted from Buybox Treasury, and
+                    the UTR has been verified against bank statements.
+                  </span>
+                </label>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setMarkPaidModalItem(null)}
                   disabled={isMarkingPaid}
-                  className="px-3.5 py-1.5 text-xs font-semibold text-slate-600"
+                  className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-800"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isMarkingPaid}
-                  className="px-4 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
+                  disabled={
+                    isMarkingPaid ||
+                    !isSuperAdminUser ||
+                    !confirmedByTreasury ||
+                    !providerReference.trim()
+                  }
+                  className="px-4 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm"
                 >
-                  {isMarkingPaid ? "Submitting..." : "Confirm Payout Settled"}
+                  {isMarkingPaid
+                    ? "Committing..."
+                    : "Authorize & Post Settlement"}
                 </button>
               </div>
             </form>

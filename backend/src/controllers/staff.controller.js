@@ -130,14 +130,98 @@ const getSessions = async (req, res, next) => {
   }
 };
 
+const deactivateStaff = async (req, res, next) => {
+  try {
+    const result = await staffService.deactivateStaff(
+      req.params.id,
+      req.body,
+      req.user,
+      req
+    );
+    res.status(200).json({
+      success: true,
+      message: result.message,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getStaffTasks = async (req, res, next) => {
+  try {
+    const result = await staffService.getStaffTasks(req.params.id, req.query);
+    res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const assignStaffTask = async (req, res, next) => {
+  try {
+    const task = await staffService.assignStaffTask(
+      req.params.id,
+      req.body,
+      req.user,
+      req
+    );
+    res.status(201).json({
+      success: true,
+      message: "Task assigned successfully",
+      data: { task },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const updateStaffTask = async (req, res, next) => {
+  try {
+    const task = await staffService.updateStaffTask(
+      req.params.id,
+      req.params.taskId,
+      req.body,
+      req.user,
+      req
+    );
+    res.status(200).json({
+      success: true,
+      message: "Task updated successfully",
+      data: { task },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getStaffAuditLogs = async (req, res, next) => {
+  try {
+    const result = await staffService.getStaffAuditLogs(req.params.id, req.query);
+    res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   listStaff,
   getStaff,
   createStaff,
   updateStaff,
   suspendStaff,
+  deactivateStaff,
   reactivateStaff,
   resetPassword,
   revokeSessions,
   getSessions,
+  getStaffTasks,
+  assignStaffTask,
+  updateStaffTask,
+  getStaffAuditLogs,
 };

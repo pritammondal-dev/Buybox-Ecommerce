@@ -74,10 +74,12 @@ const WITHDRAWAL_STATUSES = Object.freeze({
   PENDING_REVIEW: "pending_review",
   APPROVED: "approved",
   PROCESSING: "processing",
+  PENDING_CONFIRMATION: "pending_confirmation",
   COMPLETED: "completed",
   REJECTED: "rejected",
   FAILED: "failed",
   CANCELLED: "cancelled",
+  RECONCILIATION_REQUIRED: "reconciliation_required",
 });
 
 const COMMISSION_POLICY_SCOPES = Object.freeze({

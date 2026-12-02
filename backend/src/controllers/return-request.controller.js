@@ -388,8 +388,12 @@ const refundReturn = async (req, res) => {
     isAdmin,
   });
 
+  const message = isAdmin
+    ? "Return refund processed successfully"
+    : "Return approved for disbursement. Financial disbursement will be finalized by finance administration.";
+
   return apiResponse.sendSuccess(res, {
-    message: "Return refund processed successfully",
+    message,
     data: returnReq,
   });
 };

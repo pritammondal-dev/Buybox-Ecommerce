@@ -264,6 +264,133 @@ describe("Phase VD-05: Unified Order Management & Vendor Fulfillment Frontend Te
       );
     });
 
+    test("Resilient payment status resolution correctly resolves across primary and fallback locations", () => {
+      const resolvePaymentDetails = (order) => {
+        const resolvedPaymentStatus =
+          order.paymentStatus ||
+          (order.paymentDetails?.status === "captured" ? "paid" : order.paymentDetails?.status) ||
+          (order.payment?.status === "captured" ? "paid" : order.payment?.status) ||
+          "pending";
+
+        const resolvedPaymentMethod =
+          order.paymentMethod ||
+          order.paymentDetails?.method ||
+          order.payment?.method ||
+          (order.paymentDetails?.isCod || order.payment?.isCod ? "cod" : "online");
+
+        const isCod =
+          resolvedPaymentMethod === "cod" ||
+          Boolean(order.payment?.isCod) ||
+          Boolean(order.paymentDetails?.isCod);
+
+        const isPaid = resolvedPaymentStatus === "paid" || resolvedPaymentStatus === "captured";
+        const isCodAuthorized = isCod && ["pending", "authorized", "paid", "pending_cod"].includes(resolvedPaymentStatus);
+        const isPaidOrCod = isPaid || isCodAuthorized;
+
+        return { resolvedPaymentStatus, resolvedPaymentMethod, isCod, isPaid, isPaidOrCod };
+      };
+
+      // Case 1: Direct order.paymentStatus === 'paid'
+      const r1 = resolvePaymentDetails({ paymentStatus: "paid" });
+      assert.equal(r1.resolvedPaymentStatus, "paid");
+      assert.equal(r1.isPaidOrCod, true);
+
+      // Case 2: order.paymentStatus is missing, fallback to paymentDetails.status === 'captured'
+      const r2 = resolvePaymentDetails({ paymentDetails: { status: "captured", method: "upi" } });
+      assert.equal(r2.resolvedPaymentStatus, "paid");
+      assert.equal(r2.resolvedPaymentMethod, "upi");
+      assert.equal(r2.isPaidOrCod, true);
+
+      // Case 3: COD order with pending status
+      const r3 = resolvePaymentDetails({ paymentMethod: "cod", paymentStatus: "pending" });
+      assert.equal(r3.isCod, true);
+      assert.equal(r3.isPaidOrCod, true);
+
+      // Case 4: Online order with pending status -> NOT eligible
+      const r4 = resolvePaymentDetails({ paymentMethod: "online", paymentStatus: "pending" });
+      assert.equal(r4.isCod, false);
+      assert.equal(r4.isPaidOrCod, false);
+    });
+
+    test("Dynamic prerequisite error messages accurately identify failing conditions", () => {
+      const buildMissingPrerequisites = ({ order, vf, items = [] }) => {
+        const allItemsAccepted = items.length > 0 && items.every((it) => it.vendorAcceptance?.status === "accepted");
+        const anyItemRejected = items.some((it) => it.vendorAcceptance?.status === "rejected");
+        const acceptanceStatus =
+          vf.acceptanceStatus ||
+          (anyItemRejected ? "rejected" : allItemsAccepted ? "accepted" : items[0]?.vendorAcceptance?.status || "pending");
+
+        const assignedPartner = vf.assignedShipmentPartner || items[0]?.assignedShipmentPartner || null;
+        const expectedDeliveryDate = vf.expectedDeliveryDate || items[0]?.expectedDeliveryDate || null;
+
+        const resolvedPaymentStatus =
+          order.paymentStatus ||
+          (order.paymentDetails?.status === "captured" ? "paid" : order.paymentDetails?.status) ||
+          "pending";
+        const isCod = order.paymentMethod === "cod" || Boolean(order.paymentDetails?.isCod);
+        const isPaid = resolvedPaymentStatus === "paid" || resolvedPaymentStatus === "captured";
+        const isCodAuthorized = isCod && ["pending", "authorized", "paid", "pending_cod"].includes(resolvedPaymentStatus);
+        const isPaidOrCod = isPaid || isCodAuthorized;
+
+        const now = new Date();
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const deliveryDateObj = expectedDeliveryDate ? new Date(expectedDeliveryDate) : null;
+        const isPastDeliveryDate = Boolean(deliveryDateObj && !isNaN(deliveryDateObj.getTime()) && deliveryDateObj < todayStart);
+
+        const prereqAcceptance = acceptanceStatus === "accepted";
+        const prereqPartner = Boolean(assignedPartner?.partnerId);
+        const prereqDate = Boolean(expectedDeliveryDate) && !isPastDeliveryDate;
+        const prereqPayment = isPaidOrCod;
+
+        const missing = [];
+        if (order.status === "cancelled") {
+          missing.push("Order has been cancelled");
+        } else if (acceptanceStatus === "rejected") {
+          missing.push("Order items have been rejected");
+        } else {
+          if (!prereqAcceptance) missing.push("Accept all assigned order items");
+          if (!prereqPartner) missing.push("Assign a shipment partner");
+          if (!expectedDeliveryDate) {
+            missing.push("Set expected delivery date");
+          } else if (isPastDeliveryDate) {
+            missing.push("Delivery date cannot be in the past");
+          }
+          if (!prereqPayment) {
+            if (isCod) {
+              missing.push(`COD payment status '${resolvedPaymentStatus}' is not eligible`);
+            } else {
+              missing.push(`Payment must be completed/captured (current: '${resolvedPaymentStatus}')`);
+            }
+          }
+        }
+        return missing;
+      };
+
+      // When only payment is unpaid for online
+      const m1 = buildMissingPrerequisites({
+        order: { status: "confirmed", paymentStatus: "pending", paymentMethod: "online" },
+        vf: { acceptanceStatus: "accepted", assignedShipmentPartner: { partnerId: "delhivery" }, expectedDeliveryDate: "2099-01-01" },
+        items: [{ vendorAcceptance: { status: "accepted" } }],
+      });
+      assert.deepEqual(m1, ["Payment must be completed/captured (current: 'pending')"]);
+
+      // When date is in the past
+      const m2 = buildMissingPrerequisites({
+        order: { status: "confirmed", paymentStatus: "paid" },
+        vf: { acceptanceStatus: "accepted", assignedShipmentPartner: { partnerId: "delhivery" }, expectedDeliveryDate: "2020-01-01" },
+        items: [{ vendorAcceptance: { status: "accepted" } }],
+      });
+      assert.deepEqual(m2, ["Delivery date cannot be in the past"]);
+
+      // When all are valid
+      const m3 = buildMissingPrerequisites({
+        order: { status: "confirmed", paymentStatus: "paid" },
+        vf: { acceptanceStatus: "accepted", assignedShipmentPartner: { partnerId: "delhivery" }, expectedDeliveryDate: "2099-01-01" },
+        items: [{ vendorAcceptance: { status: "accepted" } }],
+      });
+      assert.equal(m3.length, 0);
+    });
+
     test("Parent order safety invariant: Vendor rejection must never cancel parent order", () => {
       // Invariant assertion: order level status must remain unmutated on vendor rejection
       const initialParentOrder = {
@@ -338,6 +465,123 @@ describe("Phase VD-05: Unified Order Management & Vendor Fulfillment Frontend Te
 
       assert.match(content, /vendorPackages/);
       assert.match(content, /Fulfillment Packages/);
+    });
+  });
+
+  // --------------------------------------------------------------------------
+  // 5. Backend-Frontend Contract Synchronization Tests
+  // --------------------------------------------------------------------------
+  describe("5. Backend-Frontend Contract Synchronization & Invariant Hardening", () => {
+    test("Frontend view-model consume contract payload without missing mandatory fields", () => {
+      const contractPayload = {
+        _id: "6afafe822732d029c595b264",
+        secureId: "ord_sec12345",
+        orderNumber: "BB-MWJ9UP2G-F683DA1A",
+        status: "confirmed",
+        fulfillmentStatus: "unfulfilled",
+        paymentStatus: "paid",
+        paymentMethod: "online",
+        currency: "INR",
+        items: [
+          {
+            _id: "6afafe822732d029c595b265",
+            productId: "6af123456789",
+            vendorId: "6ad9afc64e9af87a84de7d6e",
+            sku: "SOC-CLOUD-1YR-001",
+            productName: "Cloud Subscription",
+            quantity: 1,
+            unitPrice: "1999.00",
+            lineTotal: "1999.00",
+            fulfillmentStatus: "unfulfilled",
+            vendorAcceptance: { status: "accepted" },
+            assignedShipmentPartner: { partnerId: "delhivery", partnerName: "Delhivery Surface" },
+            expectedDeliveryDate: "2099-11-19T00:00:00.000Z",
+            isFulfillmentConfirmed: false,
+          },
+        ],
+        itemCount: 1,
+        subtotal: "1999.00",
+        shippingAddress: { fullName: "Pritam Ghosh" },
+        shipments: [],
+        vendorFulfillment: {
+          vendorId: "6ad9afc64e9af87a84de7d6e",
+          acceptanceStatus: "accepted",
+          assignedShipmentPartner: { partnerId: "delhivery", partnerName: "Delhivery Surface" },
+          expectedDeliveryDate: "2099-11-19T00:00:00.000Z",
+          isFulfillmentConfirmed: false,
+          fulfillmentStatus: "unfulfilled",
+          version: 1,
+        },
+        fulfillmentVersion: 1,
+        payment: {
+          method: "online",
+          gateway: "razorpay",
+          status: "captured",
+          isCod: false,
+          codAmount: "0.00",
+          amountPaid: "1999.00",
+          transactionReference: "pay_***test",
+        },
+        paymentDetails: {
+          method: "online",
+          gateway: "razorpay",
+          status: "captured",
+          isCod: false,
+          codAmount: "0.00",
+          amountPaid: "1999.00",
+          transactionReference: "pay_***test",
+        },
+        financialBreakdown: {
+          subtotal: "1999.00",
+          discountTotal: "0.00",
+          taxTotal: "359.82",
+          commissionTotal: "199.90",
+          estimatedReceivable: "1799.10",
+          isAuthoritative: true,
+        },
+      };
+
+      // Verify that every root property consumed by VendorOrderDetailPage exists
+      const consumedProperties = [
+        "_id",
+        "orderNumber",
+        "status",
+        "fulfillmentStatus",
+        "paymentStatus",
+        "paymentMethod",
+        "items",
+        "shippingAddress",
+        "shipments",
+        "vendorFulfillment",
+        "paymentDetails",
+        "financialBreakdown",
+      ];
+
+      for (const prop of consumedProperties) {
+        assert.notEqual(contractPayload[prop], undefined, `Field '${prop}' must not be undefined in contract payload`);
+      }
+
+      // Verify view-model evaluation matches expected true
+      const isPaid = contractPayload.paymentStatus === "paid";
+      const isAccepted = contractPayload.vendorFulfillment.acceptanceStatus === "accepted";
+      const hasPartner = Boolean(contractPayload.vendorFulfillment.assignedShipmentPartner?.partnerId);
+      const hasDate = Boolean(contractPayload.vendorFulfillment.expectedDeliveryDate);
+      const notCancelled = contractPayload.status !== "cancelled";
+
+      assert.equal(isPaid && isAccepted && hasPartner && hasDate && notCancelled, true);
+    });
+
+    test("Frontend view-model rescues missing paymentStatus via paymentDetails fallback", () => {
+      const payloadWithoutRootPaymentStatus = {
+        paymentDetails: { status: "captured", method: "card" },
+      };
+
+      const resolvedPaymentStatus =
+        payloadWithoutRootPaymentStatus.paymentStatus ||
+        (payloadWithoutRootPaymentStatus.paymentDetails?.status === "captured" ? "paid" : payloadWithoutRootPaymentStatus.paymentDetails?.status) ||
+        "pending";
+
+      assert.equal(resolvedPaymentStatus, "paid");
     });
   });
 });

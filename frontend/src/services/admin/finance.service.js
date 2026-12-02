@@ -58,6 +58,11 @@ export const adminFinanceService = {
     return response.data?.data || response.data;
   },
 
+  async recordWithdrawalSettlement(id, data = {}) {
+    const response = await apiClient.post(`/finance/withdrawals/${encodeURIComponent(id)}/record-settlement`, data);
+    return response.data?.data || response.data;
+  },
+
   async markWithdrawalFailed(id, data = {}) {
     const response = await apiClient.post(`/finance/withdrawals/${encodeURIComponent(id)}/mark-failed`, data);
     return response.data?.data || response.data;

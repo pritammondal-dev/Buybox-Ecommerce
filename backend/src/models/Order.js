@@ -650,6 +650,32 @@ const orderSchema = new mongoose.Schema(
       index: true,
     },
 
+    cancellationRefundStatus: {
+      type: String,
+      enum: [
+        "not_applicable",
+        "pending",
+        "processing",
+        "processed",
+        "failed",
+        "manual_review",
+      ],
+      default: "not_applicable",
+      index: true,
+    },
+
+    cancellationRefundId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Refund",
+      default: null,
+      index: true,
+    },
+
+    cancellationRefundError: {
+      type: String,
+      default: null,
+    },
+
     fulfillmentStatus: {
       type: String,
       enum: [
@@ -1209,6 +1235,21 @@ orderSchema.index(
       },
       guestId: {
         $type: "string",
+      },
+    },
+  }
+);
+
+orderSchema.index(
+  {
+    cancellationRefundId: 1,
+  },
+  {
+    unique: true,
+    name: "idx_order_cancellation_refund_unique",
+    partialFilterExpression: {
+      cancellationRefundId: {
+        $type: "objectId",
       },
     },
   }

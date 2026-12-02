@@ -6,6 +6,9 @@ import { customerService } from "../services/customer.service.js";
 import { vendorService } from "../services/vendor.service.js";
 import { normalizeApiError } from "../lib/api/api-error.js";
 import { useCheckoutStore } from "./checkout.store.js";
+import { useAddressStore } from "./address.store.js";
+import { useWishlistStore } from "./wishlist.store.js";
+import { useCartStore } from "./cart.store.js";
 
 /**
  * Zustand Authentication Store
@@ -22,8 +25,26 @@ export const useAuthStore = create((set, get) => {
       } catch {
         // Safe catch if checkout store is not ready
       }
+      try {
+        useAddressStore.getState().clear();
+      } catch {}
+      try {
+        useWishlistStore.getState().clearServerWishlist();
+      } catch {}
+      try {
+        useCartStore.getState().clearServerCart();
+      } catch {}
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.removeItem("buybox_delivery_address_id");
+          localStorage.removeItem("buybox_customer_user");
+          localStorage.removeItem("buybox_auth_user");
+        } catch {}
+      }
       set({
         isAuthenticated: false,
+        isCustomerAuthenticated: false,
+        customerUser: null,
         user: null,
         customerProfile: null,
       });
@@ -290,6 +311,7 @@ export const useAuthStore = create((set, get) => {
 
         if (user && typeof window !== "undefined") {
           try {
+            localStorage.setItem("buybox_vendor_user", JSON.stringify(user));
             localStorage.setItem("buybox_auth_user", JSON.stringify(user));
           } catch {
             // Ignore storage write failure
@@ -297,8 +319,11 @@ export const useAuthStore = create((set, get) => {
         }
 
         set({
+          vendorUser: user,
           user,
           customerProfile: null,
+          isVendorAuthenticated: true,
+          isVendorInitialized: true,
           isAuthenticated: true,
           isLoading: false,
           isInitialized: true,
@@ -528,10 +553,20 @@ export const useAuthStore = create((set, get) => {
         try {
           localStorage.removeItem("buybox_customer_user");
           localStorage.removeItem("buybox_auth_user");
+          localStorage.removeItem("buybox_delivery_address_id");
         } catch {}
       }
       try {
         useCheckoutStore.getState().resetCheckout();
+      } catch {}
+      try {
+        useAddressStore.getState().clear();
+      } catch {}
+      try {
+        useWishlistStore.getState().clearServerWishlist();
+      } catch {}
+      try {
+        useCartStore.getState().clearServerCart();
       } catch {}
       const hasVendor = Boolean(get().isVendorAuthenticated && get().vendorUser);
       set({
@@ -568,6 +603,9 @@ export const useAuthStore = create((set, get) => {
       if (typeof window !== "undefined") {
         try {
           localStorage.removeItem("buybox_auth_user");
+          localStorage.removeItem("buybox_customer_user");
+          localStorage.removeItem("buybox_vendor_user");
+          localStorage.removeItem("buybox_delivery_address_id");
         } catch {
           // Ignore removal error
         }
@@ -577,10 +615,23 @@ export const useAuthStore = create((set, get) => {
       } catch {
         // Safe catch if checkout store is not ready
       }
+      try {
+        useAddressStore.getState().clear();
+      } catch {}
+      try {
+        useWishlistStore.getState().clearServerWishlist();
+      } catch {}
+      try {
+        useCartStore.getState().clearServerCart();
+      } catch {}
       set({
         user: null,
+        customerUser: null,
+        vendorUser: null,
         customerProfile: null,
         isAuthenticated: false,
+        isCustomerAuthenticated: false,
+        isVendorAuthenticated: false,
         isLoading: false,
         error: null,
       });

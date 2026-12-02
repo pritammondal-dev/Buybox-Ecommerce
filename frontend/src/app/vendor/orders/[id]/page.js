@@ -425,22 +425,89 @@ export default function VendorOrderDetailPage() {
 
   // Phase VD-05: Authoritative Per-Vendor Fulfillment State
   const vf = order.vendorFulfillment || {};
-  const acceptanceStatus = vf.acceptanceStatus || items[0]?.vendorAcceptance?.status || "pending";
-  const isConfirmed = Boolean(vf.isFulfillmentConfirmed || items[0]?.isFulfillmentConfirmed);
+  const allItemsAccepted =
+    items.length > 0 &&
+    items.every((it) => it.vendorAcceptance?.status === "accepted");
+  const anyItemRejected = items.some((it) => it.vendorAcceptance?.status === "rejected");
+  const acceptanceStatus =
+    vf.acceptanceStatus ||
+    (anyItemRejected ? "rejected" : allItemsAccepted ? "accepted" : items[0]?.vendorAcceptance?.status || "pending");
+  const isConfirmed = Boolean(vf.isFulfillmentConfirmed || items.some((it) => it.isFulfillmentConfirmed));
   const assignedPartner = vf.assignedShipmentPartner || items[0]?.assignedShipmentPartner || null;
   const expectedDeliveryDate = vf.expectedDeliveryDate || items[0]?.expectedDeliveryDate || null;
-  const isPaidOrCod = order.paymentStatus === "paid" || order.paymentStatus === "pending_cod" || order.paymentStatus === "captured";
+
+  // Resilient Payment Status & Method Resolution
+  const resolvedPaymentStatus =
+    order.paymentStatus ||
+    (order.paymentDetails?.status === "captured" ? "paid" : order.paymentDetails?.status) ||
+    (order.payment?.status === "captured" ? "paid" : order.payment?.status) ||
+    "pending";
+
+  const resolvedPaymentMethod =
+    order.paymentMethod ||
+    order.paymentDetails?.method ||
+    order.payment?.method ||
+    (order.paymentDetails?.isCod || order.payment?.isCod ? "cod" : "online");
+
+  const isCod =
+    resolvedPaymentMethod === "cod" ||
+    Boolean(order.payment?.isCod) ||
+    Boolean(order.paymentDetails?.isCod);
+
+  const isPaid = resolvedPaymentStatus === "paid" || resolvedPaymentStatus === "captured";
+  const isCodAuthorized = isCod && ["pending", "authorized", "paid", "pending_cod"].includes(resolvedPaymentStatus);
+  const isPaidOrCod = isPaid || isCodAuthorized;
+
+  // Date Constraints (delivery date cannot be in the past)
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const deliveryDateObj = expectedDeliveryDate ? new Date(expectedDeliveryDate) : null;
+  const isPastDeliveryDate = Boolean(deliveryDateObj && !isNaN(deliveryDateObj.getTime()) && deliveryDateObj < todayStart);
 
   // Central Confirmation Guard Checklist Status
   const prereqAcceptance = acceptanceStatus === "accepted";
   const prereqPartner = Boolean(assignedPartner?.partnerId);
-  const prereqDate = Boolean(expectedDeliveryDate);
+  const prereqDate = Boolean(expectedDeliveryDate) && !isPastDeliveryDate;
   const prereqPayment = isPaidOrCod;
   const prereqNotCancelled = order.status !== "cancelled" && acceptanceStatus !== "rejected";
   const allPrerequisitesMet = prereqAcceptance && prereqPartner && prereqDate && prereqPayment && prereqNotCancelled;
 
+  // Dynamic missing prerequisite messages
+  const missingPrerequisites = [];
+  if (order.status === "cancelled") {
+    missingPrerequisites.push("Order has been cancelled");
+  } else if (acceptanceStatus === "rejected") {
+    missingPrerequisites.push("Order items have been rejected");
+  } else {
+    if (!prereqAcceptance) {
+      missingPrerequisites.push("Accept all assigned order items");
+    }
+    if (!prereqPartner) {
+      missingPrerequisites.push("Assign a shipment partner");
+    }
+    if (!expectedDeliveryDate) {
+      missingPrerequisites.push("Set expected delivery date");
+    } else if (isPastDeliveryDate) {
+      missingPrerequisites.push("Delivery date cannot be in the past");
+    }
+    if (!prereqPayment) {
+      if (isCod) {
+        missingPrerequisites.push(`COD payment status '${resolvedPaymentStatus}' is not eligible`);
+      } else {
+        missingPrerequisites.push(`Payment must be completed/captured (current: '${resolvedPaymentStatus}')`);
+      }
+    }
+  }
+
+  const prerequisiteErrorMessage =
+    missingPrerequisites.length > 0
+      ? `Confirmation blocked: ${missingPrerequisites.join("; ")}.`
+      : "";
+
   const hasProcessingItems = items.some((it) => it.fulfillmentStatus === "processing");
-  const canShip = items.some((it) => ["processing", "ready_to_ship"].includes(it.fulfillmentStatus)) && order.paymentStatus === "paid";
+  const canShip =
+    items.some((it) => ["processing", "ready_to_ship"].includes(it.fulfillmentStatus)) &&
+    (isPaid || isCodAuthorized);
 
   // Date constraints (Today to +60 days)
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -471,12 +538,14 @@ export default function VendorOrderDetailPage() {
               </span>
               <span
                 className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
-                  order.paymentStatus === "paid"
+                  isPaid
                     ? "bg-blue-50 text-blue-700 border-blue-200"
+                    : isCod
+                    ? "bg-purple-50 text-purple-700 border-purple-200"
                     : "bg-amber-50 text-amber-700 border-amber-200"
                 }`}
               >
-                Payment: {order.paymentStatus}
+                Payment: {resolvedPaymentStatus} {isCod ? "(COD)" : ""}
               </span>
 
               {/* Acceptance Badge */}
@@ -749,7 +818,9 @@ export default function VendorOrderDetailPage() {
                   )}
                   <span>Payment Eligible</span>
                 </span>
-                <span className="font-semibold capitalize text-slate-900">{order.paymentStatus}</span>
+                <span className="font-semibold capitalize text-slate-900">
+                  {resolvedPaymentStatus} {isCod ? "(COD)" : ""}
+                </span>
               </div>
             </div>
 
@@ -788,7 +859,8 @@ export default function VendorOrderDetailPage() {
                   <p className="text-[11px] text-amber-700 flex items-center gap-1.5">
                     <Info className="size-3.5 shrink-0" />
                     <span>
-                      Confirmation blocked: Complete acceptance, partner assignment, and delivery date first.
+                      {prerequisiteErrorMessage ||
+                        "Confirmation blocked: Complete acceptance, partner assignment, and delivery date first."}
                     </span>
                   </p>
                 )}
@@ -839,14 +911,14 @@ export default function VendorOrderDetailPage() {
             </div>
             <span
               className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
-                order.paymentStatus === "paid"
+                isPaid
                   ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                  : order.paymentStatus === "authorized"
+                  : resolvedPaymentStatus === "authorized"
                   ? "bg-blue-50 text-blue-800 border-blue-200"
                   : "bg-amber-50 text-amber-800 border-amber-200"
               }`}
             >
-              {order.paymentDetails?.status || order.paymentStatus || "pending"}
+              {resolvedPaymentStatus}
             </span>
           </div>
 

@@ -291,10 +291,29 @@ const updateAdminOrderStatus = async (req, res) => {
   });
 };
 
+const getOrderRefundProgress = async (req, res, next) => {
+  try {
+    const unifiedRefundOrchestratorService = require("../services/unified-refund-orchestrator.service");
+    const customerId = req.customer?._id || req.user?.customerId || null;
+    const progress = await unifiedRefundOrchestratorService.getRefundProgressForOrder(
+      req.params.id || req.params.orderId,
+      req.user?.role === "admin" ? null : customerId
+    );
+
+    return apiResponse.sendSuccess(res, {
+      message: "Order refund progress retrieved successfully",
+      data: progress,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   createOrder,
   getCheckoutQuote,
   getOrderActivity,
+  getOrderRefundProgress,
   getMyOrders,
   getMyOrderById,
   cancelOrder,

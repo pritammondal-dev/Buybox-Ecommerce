@@ -1,6 +1,6 @@
 const express = require("express");
 const taskController = require("../controllers/task.controller");
-const authenticate = require("../middlewares/authentication.middleware");
+const { authenticateAdministrator } = require("../middlewares/authentication.middleware");
 const {
   requirePermissions,
 } = require("../middlewares/authorization.middleware");
@@ -16,7 +16,7 @@ const {
 
 const router = express.Router();
 
-router.use(authenticate);
+router.use(authenticateAdministrator);
 
 router.get(
   "/",

@@ -159,6 +159,18 @@ const createAuthMiddleware = (options = {}) => {
       }
     }
 
+    if (
+      !dbUser &&
+      decoded.sub &&
+      mongoose.connection.readyState === 1 &&
+      (options.expectedContext === TOKEN_CONTEXTS.CUSTOMER ||
+        options.requireActiveEmployee)
+    ) {
+      return next(
+        new AppError("User account not found or has been deleted", 401, "USER_NOT_FOUND")
+      );
+    }
+
     if (dbUser) {
       if (dbUser.isActive === false || dbUser.deletedAt) {
         return next(

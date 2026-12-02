@@ -87,12 +87,24 @@ export const orderService = {
   },
 
   /**
-   * Cancel an order
+   * Get customer-facing refund progress, timeline and ARN
    * @param {string} id
+   * @returns {Promise<Object>} { data: { orderId, orderNumber, refunds } }
+   */
+  async getOrderRefundProgress(id) {
+    return apiClient.get(`/orders/${id}/refund-progress`);
+  },
+
+  /**
+   * Cancel an order or specific items in an order
+   * @param {string} id - Order ID
+   * @param {Object} [payload] - Optional payload for item-level or reason-based cancellation
+   * @param {string[]} [payload.itemIds] - Optional order item IDs to partially cancel
+   * @param {string} [payload.reason] - Cancellation reason
    * @returns {Promise<Object>} { data: { order } }
    */
-  async cancelOrder(id) {
-    return apiClient.post(`/orders/${id}/cancel`);
+  async cancelOrder(id, payload = {}) {
+    return apiClient.post(`/orders/${id}/cancel`, payload);
   },
 };
 

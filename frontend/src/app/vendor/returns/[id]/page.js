@@ -241,10 +241,10 @@ export default function VendorReturnDetailPage() {
     try {
       setIsProcessingAction(true);
       await vendorService.refundReturn(returnReq.secureId || returnReq._id);
-      toast.success("Customer refund processed successfully");
+      toast.success("Return approved for disbursement. Financial disbursement will be finalized by finance administration.");
       await loadReturn();
     } catch (err) {
-      toast.error("Failed to process refund", {
+      toast.error("Failed to approve return for disbursement", {
         description: err.response?.data?.message || err.message,
       });
     } finally {
@@ -403,7 +403,7 @@ export default function VendorReturnDetailPage() {
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
               >
                 <CreditCard className="size-3.5" />
-                <span>Disburse Customer Refund</span>
+                <span>Approve Return for Disbursement</span>
               </button>
             )}
           </div>

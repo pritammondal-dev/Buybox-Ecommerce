@@ -4,6 +4,54 @@ const Customer = require("../models/Customer");
 const User = require("../models/User");
 const AppError = require("../errors/AppError");
 const apiResponse = require("../utils/apiResponse");
+const { maskPersonName } = require("../utils/masking.util");
+
+/**
+ * Explicit Public Question Serializer
+ * Strips internal identifiers (customerId, userId, authorId, helpfulVoters)
+ * while preserving public question and answer text with masked display names.
+ */
+const serializePublicQuestion = (q) => {
+  if (!q) return null;
+
+  const maskedUserName = maskPersonName(q.userName, "Customer");
+
+  const sanitizedAnswers = (q.answers || []).map((ans) => {
+    let authorDisplay = "Customer";
+    if (ans.authorRole === "vendor") {
+      authorDisplay = "Official Seller";
+    } else if (ans.authorRole === "admin") {
+      authorDisplay = "Support Team";
+    } else {
+      authorDisplay = maskPersonName(ans.authorName, "Customer");
+    }
+
+    return {
+      _id: ans._id,
+      id: ans._id,
+      authorName: authorDisplay,
+      authorRole: ans.authorRole || "customer",
+      isVendor: ans.authorRole === "vendor",
+      answer: ans.answer,
+      helpfulCount: typeof ans.helpfulCount === "number" ? ans.helpfulCount : 0,
+      isVerified: Boolean(ans.isVerified),
+      createdAt: ans.createdAt,
+      updatedAt: ans.updatedAt,
+    };
+  });
+
+  return {
+    _id: q._id,
+    id: q._id,
+    productId: q.productId,
+    question: q.question,
+    userName: maskedUserName,
+    helpfulCount: typeof q.helpfulCount === "number" ? q.helpfulCount : 0,
+    createdAt: q.createdAt,
+    updatedAt: q.updatedAt,
+    answers: sanitizedAnswers,
+  };
+};
 
 const getProductQuestions = async (req, res) => {
   const { productId } = req.params;
@@ -25,9 +73,11 @@ const getProductQuestions = async (req, res) => {
     ProductQuestion.countDocuments(filter),
   ]);
 
+  const sanitizedQuestions = questions.map(serializePublicQuestion);
+
   return apiResponse.sendSuccess(res, {
     message: "Questions retrieved successfully",
-    data: questions,
+    data: sanitizedQuestions,
     meta: {
       page,
       limit,

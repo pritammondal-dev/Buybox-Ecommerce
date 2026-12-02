@@ -140,15 +140,33 @@ const getPackingSlip = async ({ orderId, shipmentId, warehouseId, user }) => {
 
   // 1. If shipmentId provided, retrieve the specific shipment
   if (shipmentId) {
-    const resolvedShipmentId = decodeSecureId(shipmentId, "shipment", { strict: false });
-    if (!mongoose.isValidObjectId(resolvedShipmentId)) {
-      throw new AppError("Invalid shipment ID", 400, "INVALID_SHIPMENT_ID");
-    }
+    if (typeof shipmentId === "string" && shipmentId.startsWith("SHP-")) {
+      targetShipment = await Shipment.findOne({ shipmentNumber: shipmentId })
+        .populate("warehouseId", "name code address contactPhone contactEmail")
+        .populate("vendorId", "storeName businessName")
+        .lean();
+    } else {
+      let resolvedShipmentId = null;
+      try {
+        resolvedShipmentId = decodeSecureId(shipmentId, "shipment", { strict: false });
+      } catch {
+        resolvedShipmentId = null;
+      }
 
-    targetShipment = await Shipment.findById(resolvedShipmentId)
-      .populate("warehouseId", "name code address contactPhone contactEmail")
-      .populate("vendorId", "storeName businessName")
-      .lean();
+      if (resolvedShipmentId && mongoose.isValidObjectId(resolvedShipmentId)) {
+        targetShipment = await Shipment.findById(resolvedShipmentId)
+          .populate("warehouseId", "name code address contactPhone contactEmail")
+          .populate("vendorId", "storeName businessName")
+          .lean();
+      }
+
+      if (!targetShipment) {
+        targetShipment = await Shipment.findOne({ shipmentNumber: shipmentId })
+          .populate("warehouseId", "name code address contactPhone contactEmail")
+          .populate("vendorId", "storeName businessName")
+          .lean();
+      }
+    }
 
     if (!targetShipment) {
       throw new AppError("Shipment not found", 404, "SHIPMENT_NOT_FOUND");
@@ -164,15 +182,33 @@ const getPackingSlip = async ({ orderId, shipmentId, warehouseId, user }) => {
       throw new AppError("Associated order not found", 404, "ORDER_NOT_FOUND");
     }
   } else if (orderId) {
-    const resolvedOrderId = decodeSecureId(orderId, "order", { strict: false });
-    if (!mongoose.isValidObjectId(resolvedOrderId)) {
-      throw new AppError("Invalid order ID", 400, "INVALID_ORDER_ID");
-    }
+    if (typeof orderId === "string" && (orderId.startsWith("BB-") || orderId.startsWith("ORD-"))) {
+      targetOrder = await Order.findOne({ orderNumber: orderId })
+        .populate("items.warehouseId", "name code address contactPhone contactEmail")
+        .populate("items.vendorId", "storeName businessName")
+        .lean();
+    } else {
+      let resolvedOrderId = null;
+      try {
+        resolvedOrderId = decodeSecureId(orderId, "order", { strict: false });
+      } catch {
+        resolvedOrderId = null;
+      }
 
-    targetOrder = await Order.findById(resolvedOrderId)
-      .populate("items.warehouseId", "name code address contactPhone contactEmail")
-      .populate("items.vendorId", "storeName businessName")
-      .lean();
+      if (resolvedOrderId && mongoose.isValidObjectId(resolvedOrderId)) {
+        targetOrder = await Order.findById(resolvedOrderId)
+          .populate("items.warehouseId", "name code address contactPhone contactEmail")
+          .populate("items.vendorId", "storeName businessName")
+          .lean();
+      }
+
+      if (!targetOrder) {
+        targetOrder = await Order.findOne({ orderNumber: orderId })
+          .populate("items.warehouseId", "name code address contactPhone contactEmail")
+          .populate("items.vendorId", "storeName businessName")
+          .lean();
+      }
+    }
 
     if (!targetOrder) {
       throw new AppError("Order not found", 404, "ORDER_NOT_FOUND");
@@ -180,8 +216,13 @@ const getPackingSlip = async ({ orderId, shipmentId, warehouseId, user }) => {
 
     // If warehouseId filter provided, resolve it
     if (warehouseId) {
-      const resolvedWhId = decodeSecureId(warehouseId, "warehouse", { strict: false });
-      if (mongoose.isValidObjectId(resolvedWhId)) {
+      let resolvedWhId = null;
+      try {
+        resolvedWhId = decodeSecureId(warehouseId, "warehouse", { strict: false });
+      } catch {
+        resolvedWhId = null;
+      }
+      if (resolvedWhId && mongoose.isValidObjectId(resolvedWhId)) {
         warehouseId = resolvedWhId.toString();
       }
     }
@@ -334,6 +375,7 @@ const getPackingSlip = async ({ orderId, shipmentId, warehouseId, user }) => {
     orderNumber,
     orderDate,
     shipmentReference: shipmentRef,
+    shipmentRef: shipmentRef,
     carrier,
     trackingNumber,
     isSplitShipment,
@@ -345,6 +387,7 @@ const getPackingSlip = async ({ orderId, shipmentId, warehouseId, user }) => {
       address: { addressLine1: "Central Fulfillment Dock", city: "National Hub", country: "IN" },
     },
     recipient: cleanRecipient,
+    shippingAddress: cleanRecipient,
     items,
     totalQuantity,
     fulfillmentNotes: isSplitShipment

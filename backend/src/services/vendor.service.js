@@ -21,6 +21,7 @@ const { recordAuditLog } = require("./governance.service");
 const logger = require("../config/logger");
 const env = require("../config/env");
 const { normalizePhoneNumber } = require("../utils/phone.util");
+const { createSafeSearchRegex } = require("../utils/regex.util");
 const path = require("path");
 const crypto = require("crypto");
 const { uploadPublicMedia } = require("./storage");
@@ -644,17 +645,17 @@ const listVendors = async (query = {}) => {
   }
 
   if (search && search.trim()) {
-    const escapeRegex = (string) => string.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const sanitizedSearch = escapeRegex(search.trim());
-    const searchRegex = new RegExp(sanitizedSearch, "i");
-    const matchingUsers = await User.find({
-      $or: [
-        { firstName: searchRegex },
-        { lastName: searchRegex },
-        { email: searchRegex },
-        { phone: searchRegex },
-      ],
-    }).select("_id").lean();
+    const searchRegex = createSafeSearchRegex(search);
+    const matchingUsers = searchRegex
+      ? await User.find({
+          $or: [
+            { firstName: searchRegex },
+            { lastName: searchRegex },
+            { email: searchRegex },
+            { phone: searchRegex },
+          ],
+        }).select("_id").lean()
+      : [];
 
     const matchingUserIds = matchingUsers.map((u) => u._id);
 

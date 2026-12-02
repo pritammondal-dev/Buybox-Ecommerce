@@ -4,12 +4,57 @@ const couponRepository = require("../repositories/coupon.repository");
 const couponRedemptionRepository = require("../repositories/coupon-redemption.repository");
 const AppError = require("../errors/AppError");
 
+let redisClient = null;
+try {
+  redisClient = require("../config/redis");
+} catch {
+  // Optional Redis dependency in decoupled test runs
+}
+
+/**
+ * Checks whether an active coupon migration or maintenance gate is asserted.
+ * Supports dual-layer checking: Redis distributed lock key and MongoDB _migration_locks document.
+ *
+ * @returns {Promise<boolean>}
+ */
+const isCouponMigrationLockActive = async () => {
+  try {
+    // 1. Check Redis distributed maintenance lock
+    if (redisClient && (redisClient.status === "ready" || redisClient.status === "connect")) {
+      const lockVal = await redisClient.get("lock:maintenance:coupon-migration");
+      if (lockVal) return true;
+    }
+
+    // 2. Check MongoDB durable migration lock
+    if (mongoose.connection && mongoose.connection.readyState === 1 && mongoose.connection.db) {
+      const lockDoc = await mongoose.connection.db.collection("_migration_locks").findOne({
+        _id: "coupon_redemption_migration",
+        active: true,
+        expiresAt: { $gt: new Date() },
+      });
+      if (lockDoc) return true;
+    }
+  } catch {
+    // Fail-open for standard operations if lock check throws unexpected network error
+  }
+  return false;
+};
+
 const redeemCoupon = async ({
   couponId,
   customerId,
   orderId,
   session = null,
 }) => {
+  // Application-level maintenance gate: prevent concurrent redemption writes during migrations
+  if (await isCouponMigrationLockActive()) {
+    throw new AppError(
+      "Coupon redemptions are temporarily paused for database maintenance. Please retry in a few moments.",
+      503,
+      "COUPON_REDEMPTION_MAINTENANCE"
+    );
+  }
+
   if (!mongoose.isValidObjectId(couponId)) {
     throw new AppError(
       "Invalid coupon ID",
@@ -102,25 +147,53 @@ const redeemCoupon = async ({
   }
 
   /*
-   * Check this customer's previous usage.
+   * Resolve an available atomic redemption slot for this customer.
    */
-  const currentCount =
-    await couponRedemptionRepository.countByCouponAndCustomer(
-      couponId,
-      customerId,
-      { session }
-    );
-
+  let allocatedSlot = 1;
   if (
     coupon.perCustomerLimit !== null &&
-    coupon.perCustomerLimit !== undefined &&
-    currentCount >= coupon.perCustomerLimit
+    coupon.perCustomerLimit !== undefined
   ) {
-    throw new AppError(
-      "Customer coupon usage limit has been reached",
-      409,
-      "CUSTOMER_COUPON_LIMIT_REACHED"
-    );
+    const usedSlots =
+      await couponRedemptionRepository.findActiveSlotsByCouponAndCustomer(
+        couponId,
+        customerId,
+        { session }
+      );
+
+    if (usedSlots.length >= coupon.perCustomerLimit) {
+      throw new AppError(
+        "Customer coupon usage limit has been reached",
+        409,
+        "CUSTOMER_COUPON_LIMIT_REACHED"
+      );
+    }
+
+    let freeSlot = null;
+    for (let slot = 1; slot <= coupon.perCustomerLimit; slot++) {
+      if (!usedSlots.includes(slot)) {
+        freeSlot = slot;
+        break;
+      }
+    }
+
+    if (freeSlot === null) {
+      throw new AppError(
+        "Customer coupon usage limit has been reached",
+        409,
+        "CUSTOMER_COUPON_LIMIT_REACHED"
+      );
+    }
+
+    allocatedSlot = freeSlot;
+  } else {
+    const usedSlots =
+      await couponRedemptionRepository.findActiveSlotsByCouponAndCustomer(
+        couponId,
+        customerId,
+        { session }
+      );
+    allocatedSlot = usedSlots.length > 0 ? Math.max(...usedSlots) + 1 : 1;
   }
 
   /*
@@ -145,7 +218,7 @@ const redeemCoupon = async ({
   }
 
   /*
-   * Record the redemption linked specifically to this order.
+   * Record the redemption linked specifically to this order and atomic customer slot.
    */
   try {
     const redemption =
@@ -154,6 +227,7 @@ const redeemCoupon = async ({
           couponId,
           customerId,
           orderId,
+          redemptionSlot: allocatedSlot,
           redemptionCount: 1,
         },
         { session }
@@ -161,14 +235,31 @@ const redeemCoupon = async ({
 
     return redemption;
   } catch (error) {
+    // If running outside a session, rollback the global usage increment
+    if (!session) {
+      try {
+        await couponRepository.decrementUsage(couponId);
+      } catch {
+        // Non-blocking cleanup
+      }
+    }
+
     /*
-     * Duplicate key on orderId means this order already redeemed.
+     * Duplicate key on orderId or (couponId, customerId, redemptionSlot)
      */
     if (error?.code === 11000) {
+      if (error?.keyPattern?.orderId || error?.message?.includes("orderId")) {
+        throw new AppError(
+          "Order already has a coupon redemption",
+          409,
+          "ORDER_COUPON_ALREADY_REDEEMED"
+        );
+      }
+
       throw new AppError(
-        "Order already has a coupon redemption",
+        "Customer coupon usage limit has been reached",
         409,
-        "ORDER_COUPON_ALREADY_REDEEMED"
+        "CUSTOMER_COUPON_LIMIT_REACHED"
       );
     }
 
@@ -212,4 +303,5 @@ module.exports = {
   redeemCoupon,
   getCustomerRedemptions,
   getCouponRedemptions,
+  isCouponMigrationLockActive,
 };

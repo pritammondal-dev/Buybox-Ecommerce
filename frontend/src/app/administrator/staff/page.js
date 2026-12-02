@@ -94,7 +94,7 @@ export default function StaffManagementPage() {
         jobRoleService.list().catch(() => ({ roles: [] })),
       ]);
 
-      setStaff(staffRes?.staff || []);
+      setStaff(staffRes?.staff || (Array.isArray(staffRes) ? staffRes : []));
       const activeRoles = (rolesRes?.roles || []).filter((r) => r.isActive);
       activeRoles.sort((a, b) => a.tier - b.tier);
       setAvailableJobRoles(activeRoles);
@@ -360,6 +360,8 @@ export default function StaffManagementPage() {
             <option value="">All Statuses</option>
             <option value="active">Active</option>
             <option value="suspended">Suspended</option>
+            <option value="terminated">Terminated</option>
+            <option value="deactivated">Deactivated</option>
           </select>
 
           <button
@@ -434,7 +436,7 @@ export default function StaffManagementPage() {
                           </span>
                         </div>
                         <div className="text-[10px] text-slate-500 mt-0.5">
-                          {member.employee?.jobTitle || "Operations"}
+                          {member.employee?.jobTitle || "Not Assigned"}
                         </div>
                       </td>
 
@@ -458,29 +460,54 @@ export default function StaffManagementPage() {
                           {member.employee?.employeeNumber || "—"}
                         </div>
                         <div className="text-[10px] text-slate-500">
-                          {member.employee?.department || "Operations"}
+                          {member.employee?.department || "Not Assigned"}
                         </div>
                       </td>
 
                       <td className="px-6 py-4">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-medium text-[11px] ${
-                            member.isActive && member.employee?.status === "active"
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : "bg-rose-50 text-rose-700 border border-rose-200"
-                          }`}
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              member.isActive && member.employee?.status === "active"
-                                ? "bg-emerald-600"
-                                : "bg-rose-600"
-                            }`}
-                          />
-                          {member.isActive && member.employee?.status === "active"
-                            ? "Active"
-                            : "Suspended"}
-                        </span>
+                        {(() => {
+                          const status =
+                            member.accountStatus ||
+                            (Boolean(member.deletedAt) || member.employee?.status === "deactivated"
+                              ? "deactivated"
+                              : member.employee?.status === "terminated"
+                              ? "terminated"
+                              : member.isActive === false || member.employee?.status === "suspended"
+                              ? "suspended"
+                              : "active");
+                          const isDeact = status === "deactivated";
+                          const isTerm = status === "terminated";
+                          const isSusp = status === "suspended";
+                          const label = isDeact
+                            ? "Deactivated"
+                            : isTerm
+                            ? "Terminated"
+                            : isSusp
+                            ? "Suspended"
+                            : "Active";
+                          const badgeCls = isDeact
+                            ? "bg-slate-100 text-slate-700 border-slate-300"
+                            : isTerm
+                            ? "bg-zinc-100 text-zinc-700 border-zinc-300"
+                            : isSusp
+                            ? "bg-rose-50 text-rose-700 border-rose-200"
+                            : "bg-emerald-50 text-emerald-700 border-emerald-200";
+                          const dotCls = isDeact
+                            ? "bg-slate-500"
+                            : isTerm
+                            ? "bg-zinc-500"
+                            : isSusp
+                            ? "bg-rose-600"
+                            : "bg-emerald-600";
+                          return (
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-medium text-[11px] border ${badgeCls}`}
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full ${dotCls}`} />
+                              {label}
+                            </span>
+                          );
+                        })()}
                       </td>
 
                       <td className="px-6 py-4 text-slate-600">

@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Heart, ShoppingBag, Star, Check } from "lucide-react";
 import { formatCurrency } from "../../../utils/formatCurrency.js";
 import { cn } from "../../../utils/cn.js";
+import { getSafeProductThumbnailUrl } from "../../../utils/product-image.util.js";
+import { SafeImage } from "../common/SafeImage.jsx";
 
 export function CategoryProductCard({
   product,
@@ -28,8 +30,7 @@ export function CategoryProductCard({
       ? Math.round(((compareAtPrice - price) / compareAtPrice) * 100)
       : 0;
 
-  const imageUrl =
-    product.images?.[0]?.url || product.image || "/images/placeholder.svg";
+  const imageUrl = getSafeProductThumbnailUrl(product);
   const imageAlt = product.images?.[0]?.altText || product.name;
   const brandName = product.brandId?.name || product.brand?.name || null;
 
@@ -90,8 +91,7 @@ export function CategoryProductCard({
           href={`/product/${slug}`}
           className="relative flex h-40 sm:h-44 w-full items-center justify-center overflow-hidden rounded-xl bg-slate-50/60 p-3 pt-6 transition-colors group-hover:bg-slate-50"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <SafeImage
             src={imageUrl}
             alt={imageAlt}
             className="max-h-full max-w-full object-contain transition-transform duration-300 group-hover:scale-105"

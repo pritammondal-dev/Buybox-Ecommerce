@@ -116,6 +116,20 @@ export const adminCustomerService = {
   },
 
   /**
+   * Permanently delete a deactivated customer account (Super Admin only).
+   * Irreversibly purges personal records while preserving anonymized financial records.
+   */
+  async permanentDelete(id, reason) {
+    const res = await apiClient.delete(
+      `/admin/customers/${encodeURIComponent(id)}/permanent`,
+      {
+        data: { reason },
+      }
+    );
+    return unwrapData(res);
+  },
+
+  /**
    * Issue promotional or service recovery gift card
    */
   async issueGiftCard(id, payload) {

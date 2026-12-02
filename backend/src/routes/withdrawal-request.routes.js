@@ -1,7 +1,10 @@
 const express = require("express");
 const withdrawalRequestController = require("../controllers/withdrawal-request.controller");
 const authenticate = require("../middlewares/authentication.middleware");
-const { requirePermissions } = require("../middlewares/authorization.middleware");
+const {
+  requirePermissions,
+  requireSuperAdmin,
+} = require("../middlewares/authorization.middleware");
 const validate = require("../middlewares/validate.middleware");
 
 const {
@@ -51,7 +54,14 @@ router.post(
 
 router.post(
   "/:id/mark-paid",
-  requirePermissions(PERMISSIONS.FINANCE_MANAGE),
+  requireSuperAdmin,
+  validate(markWithdrawalPaidSchema),
+  withdrawalRequestController.markWithdrawalPaid
+);
+
+router.post(
+  "/:id/record-settlement",
+  requireSuperAdmin,
   validate(markWithdrawalPaidSchema),
   withdrawalRequestController.markWithdrawalPaid
 );

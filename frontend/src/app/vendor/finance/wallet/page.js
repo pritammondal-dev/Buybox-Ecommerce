@@ -205,13 +205,13 @@ export default function VendorWalletPage() {
       case "pending_review":
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
-            <Clock className="w-3.5 h-3.5" /> Under Review
+            <Clock className="w-3.5 h-3.5" /> Pending Review
           </span>
         );
       case "approved":
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Approved
+            <CheckCircle2 className="w-3.5 h-3.5" /> Approved — In Queue
           </span>
         );
       case "processing":
@@ -220,10 +220,22 @@ export default function VendorWalletPage() {
             <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Processing Payout
           </span>
         );
+      case "pending_confirmation":
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">
+            <Clock className="w-3.5 h-3.5" /> Pending Bank Confirmation
+          </span>
+        );
       case "completed":
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
             <CheckCircle2 className="w-3.5 h-3.5" /> Disbursed
+          </span>
+        );
+      case "reconciliation_required":
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/20">
+            <AlertCircle className="w-3.5 h-3.5" /> Reconciliation Required
           </span>
         );
       case "rejected":
@@ -985,6 +997,22 @@ export default function VendorWalletPage() {
                 <div className="flex justify-between py-1.5 border-b border-[#003828]">
                   <span className="text-slate-400">Disbursement Journal ID</span>
                   <span className="font-mono text-emerald-400">{detailModalItem.disbursementJournalId}</span>
+                </div>
+              )}
+              {detailModalItem.status === "completed" && (detailModalItem.metadata?.providerReference || detailModalItem.metadata?.bankReference) && (
+                <div className="flex justify-between py-1.5 border-b border-[#003828]">
+                  <span className="text-slate-400">Verified Banking Reference / UTR</span>
+                  <span className="font-mono font-semibold text-emerald-300">
+                    {detailModalItem.metadata.providerReference || detailModalItem.metadata.bankReference}
+                  </span>
+                </div>
+              )}
+              {detailModalItem.status === "completed" && detailModalItem.completedAt && (
+                <div className="flex justify-between py-1.5 border-b border-[#003828]">
+                  <span className="text-slate-400">Disbursement Verified At</span>
+                  <span className="text-slate-200">
+                    {new Date(detailModalItem.completedAt).toLocaleString()}
+                  </span>
                 </div>
               )}
               {detailModalItem.releaseJournalId && (

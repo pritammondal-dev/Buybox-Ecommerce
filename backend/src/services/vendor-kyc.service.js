@@ -8,6 +8,7 @@ const {
   getDigitalAssetStream,
 } = require("./storage");
 const { recordAuditLog } = require("./governance.service");
+const { createSafeSearchRegex } = require("../utils/regex.util");
 
 const MAX_KYC_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_KYC_MIMES = [
@@ -441,13 +442,15 @@ class VendorKycService {
     }
 
     if (search && search.trim()) {
-      const regex = new RegExp(search.trim(), "i");
-      filter.$or = [
-        { businessName: regex },
-        { businessSlug: regex },
-        { supportEmail: regex },
-        { phone: regex },
-      ];
+      const regex = createSafeSearchRegex(search);
+      if (regex) {
+        filter.$or = [
+          { businessName: regex },
+          { businessSlug: regex },
+          { supportEmail: regex },
+          { phone: regex },
+        ];
+      }
     }
 
     const skip = (page - 1) * limit;

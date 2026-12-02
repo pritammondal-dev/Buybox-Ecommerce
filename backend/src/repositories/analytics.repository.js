@@ -455,16 +455,14 @@ class AnalyticsRepository {
             $ifNull: [{ $sum: "$inventoryData.onHand" }, 0],
           },
           availableStock: {
-            $ifNull: [
-              {
-                $sum: {
-                  $subtract: [
-                    "$inventoryData.onHand",
-                    { $ifNull: ["$inventoryData.reserved", 0] },
-                  ],
-                },
-              },
+            $max: [
               0,
+              {
+                $subtract: [
+                  { $ifNull: [{ $sum: "$inventoryData.onHand" }, 0] },
+                  { $ifNull: [{ $sum: "$inventoryData.reserved" }, 0] },
+                ],
+              },
             ],
           },
         },
